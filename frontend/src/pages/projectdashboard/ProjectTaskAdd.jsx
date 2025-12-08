@@ -136,19 +136,7 @@ export default function ProjectTaskAdd({ editMode = false, taskToEdit = null, on
                         value={taskToEdit?.technician?.name || ""}
                     />
                     {formErrors.technician_id && <p className="text-danger">{formErrors.technician_id[0]}</p>}
-                    {/*<VehicleAutocomplete
-                        onSelect={(vehicle) => {
-                             setTask({ ...task, vehicle_id: vehicle.id });
-                        }}
-                        onChange={(e) => {
-                            const { value } = e.target;
-                            if ( value == "" ) {
-                                task.vehicle_id = ""
-                            }
-                            console.log("VehicleAutocomplete onChange",value)
-                        }}
-                        value={task.vehicle_id ? taskToEdit?.task_vehicles?.[0]?.vehicle?.name || "" : ""}
-                    />*/}
+
                     <VehicleAutocomplete
                         value={task.vehicle_id ? taskToEdit?.task_vehicles?.[0]?.vehicle?.name || "" : ""}
                         onSelect={(vehicle) => {

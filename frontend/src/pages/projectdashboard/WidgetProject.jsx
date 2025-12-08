@@ -3,6 +3,21 @@
 
 import { useProjectDashboard } from "../../context/ProjectDashboarContext";
 
+function WidgetCard({ title, value, icon, bg, fullWidth = false }) {
+    return (
+        <div className={`${fullWidth ? "col-lg-12" : "col-lg-3 col-md-6 col-sm-12"}`}>
+            <div className={`widget ${bg} text-white`}>
+                <div className="widget-body d-flex justify-content-between align-items-center">
+                    <div className="state">
+                        <h6>{title}</h6>
+                        <h2>{value}</h2>
+                    </div>
+                    {icon && <i className={icon}></i>}
+                </div>
+            </div>
+        </div>
+    );
+}
 
 export default function WidgetProject() {
     const { loading, error, prjStats } = useProjectDashboard();
@@ -11,131 +26,36 @@ export default function WidgetProject() {
     if (error) return <p className="text-danger">{error}</p>;
     if (!prjStats) return <p>لا توجد بيانات متاحة.</p>;
 
+    const stats = [
+        { title: "Total Devis", value: prjStats.devis_count, icon: "ik ik-file-text", bg: "bg-success" },
+        { title: "Approuvés", value: prjStats.devis_approved, icon: "ik ik-check", bg: "bg-primary" },
+        { title: "Rejetés", value: prjStats.devis_rejected, icon: "ik ik-x", bg: "bg-danger" },
+        { title: "En attente", value: prjStats.devis_pending, icon: "ik ik-clock", bg: "bg-warning" },
+        { title: "Total devis (MAD)", value: prjStats.total_devis_amount.toLocaleString(), bg: "bg-info", fullWidth: false, col: "col-lg-4" },
+        { title: "Coût projet (MAD)", value: prjStats.total_project_cost.toLocaleString(), bg: "bg-secondary", col: "col-lg-4" },
+        { title: "Dépenses (MAD)", value: prjStats.total_expenses.toLocaleString(), bg: "bg-dark", col: "col-lg-4" },
+        { title: "Total Tasks", value: prjStats.total_tasks, bg: "bg-primary" },
+        { title: "Bénéfice", value: `${prjStats.profit.toLocaleString()} MAD`, bg: "bg-success", fullWidth: true },
+    ];
+
     return (
         <div className="row clearfix">
-            {/* 📊 Devis */}
-            <div className="col-lg-3 col-md-6 col-sm-12">
-                <div className="widget bg-success">
-                    <div className="widget-body d-flex justify-content-between">
-                        <div className="state">
-                            <h6>Total Devis</h6>
-                            <h2>{prjStats.devis_count}</h2>
-                        </div>
-                        <i className="ik ik-file-text"></i>
-                    </div>
-                </div>
-            </div>
-
-            <div className="col-lg-3 col-md-6 col-sm-12">
-                <div className="widget bg-primary">
-                    <div className="widget-body d-flex justify-content-between">
-                        <div className="state">
-                            <h6>Approuvés</h6>
-                            <h2>{prjStats.devis_approved}</h2>
-                        </div>
-                        <i className="ik ik-check"></i>
-                    </div>
-                </div>
-            </div>
-
-            <div className="col-lg-3 col-md-6 col-sm-12">
-                <div className="widget bg-danger">
-                    <div className="widget-body d-flex justify-content-between">
-                        <div className="state">
-                            <h6>Rejetés</h6>
-                            <h2>{prjStats.devis_rejected}</h2>
-                        </div>
-                        <i className="ik ik-x"></i>
-                    </div>
-                </div>
-            </div>
-
-            <div className="col-lg-3 col-md-6 col-sm-12">
-                <div className="widget bg-warning">
-                    <div className="widget-body d-flex justify-content-between">
-                        <div className="state">
-                            <h6>En attente</h6>
-                            <h2>{prjStats.devis_pending}</h2>
-                        </div>
-                        <i className="ik ik-clock"></i>
-                    </div>
-                </div>
-            </div>
-
-            {/* 💰 Finances */}
-            <div className="col-lg-4 col-md-6 col-sm-12">
-                <div className="widget bg-info">
-                    <div className="widget-body">
-                        <h6>Total devis (MAD)</h6>
-                        <h2>{prjStats.total_devis_amount.toLocaleString()}</h2>
-                    </div>
-                </div>
-            </div>
-
-            <div className="col-lg-4 col-md-6 col-sm-12">
-                <div className="widget bg-secondary">
-                    <div className="widget-body">
-                        <h6>Coût projet (MAD)</h6>
-                        <h2>{prjStats.total_project_cost.toLocaleString()}</h2>
-                    </div>
-                </div>
-            </div>
-
-            <div className="col-lg-4 col-md-6 col-sm-12">
-                <div className="widget bg-dark">
-                    <div className="widget-body">
-                        <h6>Dépenses (MAD)</h6>
-                        <h2>{prjStats.total_expenses.toLocaleString()}</h2>
-                    </div>
-                </div>
-            </div>
-
-            {/* ✅ Tasks */}
-            <div className="col-lg-3 col-md-6 col-sm-12">
-                <div className="widget bg-primary">
-                    <div className="widget-body">
-                        <h6>Total Tasks</h6>
-                        <h2>{prjStats.total_tasks}</h2>
-                    </div>
-                </div>
-            </div>
-
-            <div className="col-lg-12 col-md-12 col-sm-12">
-                <div className="widget bg-success">
-                    <div className="widget-body">
-                        <h6>Bénéfice</h6>
-                        <h2>{prjStats.profit.toLocaleString()} MAD</h2>
-                    </div>
-                </div>
-            </div>
-
-            {/* 📊 Progress Devis
-            <div className="col-lg-12 col-md-12">
-                <div className="card">
-                    <div className="card-header">
-                        <h6>Répartition des devis (%)</h6>
-                    </div>
-                    <div className="card-body">
-                        <div className="progress" style={{ height: "25px" }}>
-                            <div className="progress-bar bg-success" style={{ width: `${prjStats.percent_approved}%` }}>
-                                {prjStats.percent_approved}%
+            {stats.map((s, idx) => (
+                <div
+                    key={idx}
+                    className={s.col || (s.fullWidth ? "col-lg-12 col-md-12 col-sm-12" : "col-lg-3 col-md-6 col-sm-12")}
+                >
+                    <div className={`widget ${s.bg} text-white`}>
+                        <div className="widget-body d-flex justify-content-between align-items-center">
+                            <div className="state">
+                                <h6>{s.title}</h6>
+                                <h2>{s.value}</h2>
                             </div>
-                            <div className="progress-bar bg-danger" style={{ width: `${prjStats.percent_rejected}%` }}>
-                                {prjStats.percent_rejected}%
-                            </div>
-                            <div className="progress-bar bg-warning text-dark" style={{ width: `${prjStats.percent_pending}%` }}>
-                                {prjStats.percent_pending}%
-                            </div>
-                        </div>
-
-                        <div className="mt-2 d-flex justify-content-between">
-                            <small className="text-success">✔ Approved</small>
-                            <small className="text-danger">✖ Rejected</small>
-                            <small className="text-warning">⏳ Pending</small>
+                            {s.icon && <i className={s.icon}></i>}
                         </div>
                     </div>
                 </div>
-            </div>*/}
+            ))}
         </div>
     );
 }

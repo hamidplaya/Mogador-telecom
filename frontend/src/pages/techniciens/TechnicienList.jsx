@@ -1,290 +1,322 @@
-import { useCallback, useRef, useState } from "react";
-import { useTechniciens } from "../../context/TechnicienContext.";
-import TechnicienAdd from "./TechnicienAdd";
-import TechnicienEdit from "./TechnicienEdit";
-import { debounce } from 'lodash';
+//TechnicienList.jsx
+
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { exportTablePdf } from "../../api/pdfExporter";
-import TechnicienTaskAdd from "./TechnicienTaskAdd";
 import { Link } from "react-router-dom";
+import Swal from "sweetalert2";
+import { debounce } from "lodash";
+import { useTechniciens } from "../../context/TechnicienContext.";
 import { Route_Techniciendashboard } from "../../router";
+import TechniciansAddModal from "./TechniciansAddModal";
+import TechniciansWidgets from "./TechniciansWidgets";
 
+export default function TechnicienList() {
+  const { techniciens, deleteTechnicien, fetchTechniciens, loading } = useTechniciens();
+  const path_Techniciendashboard = Route_Techniciendashboard;
 
+  const [search, setSearch] = useState("");
+  const [perPage, setPerPage] = useState(10);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [showTechnicianModal, setShowTechnicianModal] = useState(false);
+  const [editingTechnician, setEditingTechnician] = useState(null);
+  const [isEditing, setIsEditing] = useState(false);
 
-export default function TechnicienList(){
+  /** 🔍 Recherche optimisée (debounce) */
+  const debouncedSearch = useMemo(
+    () =>
+      debounce((term) => {
+        fetchTechniciens({ search: term });
+      }, 500),
+    [fetchTechniciens]
+  );
 
-    const { techniciens, deleteTechnicien, searchTechniciens, fetchTechniciens, pagination } = useTechniciens();
-    const [perPage, setPerPage] = useState(10);
-    const [mode, setMode] = useState('add'); // 'add' or 'edit'
-    const [editeditTch, setEditeditTch] = useState(null);
-    const [showModal, setShowModal] = useState(false);
-    const [technicienIdToDelete, setTechnicienIdToDelete] = useState(null);
-    const [errorMessage, setErrorMessage] = useState(null);
-    const [addMessage, setAddMessage] = useState(null);
-    const [isLoading, setIsLoading] = useState(false);
-    const tableRef = useRef();
-    const path_Techniciendashboard = Route_Techniciendashboard;
-    // state جديد
-    const [showTaskModal, setShowTaskModal] = useState(false);
-    const [selectedTechnicien, setSelectedTechnicien] = useState(null);
-
-    const handleAddTaskClick = (technicien) => {
-        setSelectedTechnicien(technicien);
-        setShowTaskModal(true);
-        //console.log("selectedTechnicien :",selectedTechnicien);
-    };
-
-    const handlePageChange = useCallback(async (newPage) => {
-        setMode('add');
-        setIsLoading(true);
-        await fetchTechniciens(newPage, perPage);
-        setIsLoading(false);
-    }, [fetchTechniciens, perPage]);
-
-// افعل نفس الشيء مع باقي الدوال التي تعتمد على props أو state
-    const handlePerPageChange = useCallback(async (e) => {
-        const value = parseInt(e.target.value, 10);
-        setMode('add');
-        setPerPage(value);
-        setIsLoading(true);
-        await fetchTechniciens(1, value);
-        setIsLoading(false);
-    }, [fetchTechniciens]);
-
-    const handleTrashClick = useCallback((id) => {
-        setMode('add');
-        setTechnicienIdToDelete(id);
-        setShowModal(true);
-    }, []);
-
-    /* confirm delete */
-    const confirmDelete = async () => {
-        setIsLoading(true);
-        try {
-            const { message, errors: apiErrors } = await deleteTechnicien(technicienIdToDelete);
-            if (apiErrors) {
-                setErrorMessage(apiErrors);
-            } else {
-                setErrorMessage(null);
-                setAddMessage(message);
-            }
-            setShowModal(false);
-            setTechnicienIdToDelete(null);
-        } catch (error) {
-            if (error.response?.status === 403) {
-                setErrorMessage(error.response.data.message); // تخزين الرسالة
-            } else {
-                setErrorMessage( error );
-            }
-            setShowModal(false);
-        }
-        setIsLoading(false);
-    };
-    const cancelDelete = () => {
-        setShowModal(false);
-        setTechnicienIdToDelete(null);
-    };
-    const handleedit = (e,tch)=>{
-        e.preventDefault();
-        setMode('edit');
-        setEditeditTch(tch);
+  useEffect(() => {
+    if (search.length === 0 || search.length > 2) {
+      debouncedSearch(search);
     }
-    const searchChange = useCallback(
-        debounce(async (term) => {
-            setIsLoading(true);
-            if (term.length > 2) {
-                await searchTechniciens(term, 1, perPage);
-            } else if (term.length === 0) {
-                await fetchTechniciens(1, perPage);
-            }
-            setIsLoading(false);
-        }, 300),
-        [searchTechniciens, fetchTechniciens, perPage]
-    );
-    // handle Search Change :
-    const handleSearchChange = (e) => {
-        setMode('add');
-        searchChange(e.target.value.trim());
+    return () => debouncedSearch.cancel();
+  }, [search, debouncedSearch]);
+
+  /** 🧩 Pagination calculée */
+  const totalPages = useMemo(() => Math.ceil(techniciens.length / perPage), [techniciens.length, perPage]);
+  const paginatedTechnicians = useMemo(() => {
+    const start = (currentPage - 1) * perPage;
+    return techniciens.slice(start, start + perPage);
+  }, [techniciens, currentPage, perPage]);
+
+  /** 🧹 Modal */
+  const closeModal = useCallback(() => {
+    setEditingTechnician(null);
+    setIsEditing(false);
+    setShowTechnicianModal(false);
+  }, []);
+
+  /** ✏️ Éditer */
+  const handleEditClick = useCallback((tech) => {
+    setEditingTechnician(tech);
+    setIsEditing(true);
+    setShowTechnicianModal(true);
+  }, []);
+
+  /** -------------------- 🧮 Calculs -------------------- */
+  const stats = useMemo(() => {
+    if (!techniciens?.length) {
+      return {
+        totalHours: 0,
+        totalCost: 0,
+        totalTasks: 0,
+        topByTasks: [],
+        topByCost: [],
+      };
+    }
+
+    let totalHours = 0;
+    let totalCost = 0;
+    let totalTasks = 0;
+
+    const byTasks = {};
+    const byCost = {};
+
+    for (const t of techniciens) {
+      const hours = parseFloat(t.total_hours || 0);
+      const cost = parseFloat(t.total_cost || 0);
+      const tasks = parseInt(t.tasks_count || 0);
+
+      totalHours += hours;
+      totalCost += cost;
+      totalTasks += tasks;
+
+      const name = t.name || "—";
+      byTasks[name] = (byTasks[name] || 0) + tasks;
+      byCost[name] = (byCost[name] || 0) + cost;
+    }
+
+    const top = (obj) =>
+      Object.entries(obj)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([name, total]) => ({ name, total }));
+
+    return {
+      totalHours,
+      totalCost,
+      totalTasks,
+      topByTasks: top(byTasks),
+      topByCost: top(byCost),
     };
-    // imprimer :
-    const handleDownloadPdf = () => {
-        const columns = ["#", "Nom", "Type", "Tel", "Email", "Adresse", "Créateur"];
-        const rows = techniciens.map(t => [
-            t.id,
-            t.name,
-            t.type_level,
-            t.phone,
-            t.email,
-            t.address,
-            t.creator.name,
-        ]);
+  }, [techniciens]);
 
-        exportTablePdf("Liste des Techniciens", columns, rows);
-    };
-    return <>
-            {mode === 'add' && <TechnicienAdd/>}
-            {mode === 'edit' && <TechnicienEdit tch={editeditTch} cancelEdit={() => setMode('add')} />}
+  /** 🗑️ Supprimer */
+  const handleTrashClick = useCallback(
+    async (id) => {
+      const result = await Swal.fire({
+        title: "Supprimer ce technicien ?",
+        text: "Cette action est irréversible.",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonColor: "#d33",
+        cancelButtonColor: "#3085d6",
+        confirmButtonText: "Oui, supprimer",
+        cancelButtonText: "Annuler",
+      });
 
-            <div className="card">
-                <div className="card-header d-block">
-                    <div className="col-sm-12"><h3>Listes des Techniciens</h3></div>
-                    <div className="col-sm-3 float-right">
-                        <input onChange={handleSearchChange} className="form-control" placeholder="search..." />
-                    </div>
-                    <div className="col-md-6 float-left"><br/>
-                        <div className="form-group row">
-                            <label className="col-md-2 col-form-label" htmlFor="exampleSelectGender">Show</label>
-                            <div className="col-md-2">
-                                <select disabled={pagination.total === 0} className="form-control" id="exampleSelectGender" value={perPage} onChange={handlePerPageChange}>
-                                    <option value={10}>10</option>
-                                    <option value={25}>25</option>
-                                    <option value={50}>50</option>
-                                    <option value={100}>100</option>
-                                </select>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div className="card-body p-0 table-border-style">
-                         {errorMessage && (
-                            <div className="alert alert-warning alert-dismissible fade show" role="alert">
-                                {typeof errorMessage === 'string'
-                                    ? errorMessage
-                                    : errorMessage?.message || 'Une erreur inconnue est survenue'}
-                                <button type="button" className="btn-close" onClick={() => setErrorMessage(null)}></button>
-                            </div>
-                        )}
-                        {addMessage && <div className="alert alert-success">{addMessage}</div>}
-                        <div className="table-responsive">
-                            <div ref={tableRef}>
-                                <table className="table table-hover">
-                                    <thead>
-                                        <tr>
-                                            <th>#</th>
-                                            <th>Nom</th>
-                                            <th>Type</th>
-                                            <th>Tel</th>
-                                            <th>Email</th>
-                                            <th>Adresse</th>
-                                            <th>Créateur</th>
-                                            <th className="no-print">Action</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {isLoading ? (
-                                            <tr>
-                                            <td colSpan="7" className="text-center">
-                                                <div className="spinner-border text-primary" role="status">
-                                                <span className="sr-only">Loading...</span>
-                                                </div>
-                                            </td>
-                                            </tr>
-                                        ) : (
-                                        techniciens.map((t) => (
-                                            <tr key={t.id}>
+      if (result.isConfirmed) {
+        const res = await deleteTechnicien(id);
+        if (res.error) {
+          Swal.fire("❌ Erreur", res.message, "error");
+        } else {
+          Swal.fire("✅ Supprimé", res.message, "success");
+          fetchTechniciens();
+        }
+      }
+    },
+    [deleteTechnicien, fetchTechniciens]
+  );
 
-                                                <th scope="row">
-                                                    {t.id}
-                                                </th>
+  /** 📤 Export PDF */
+  const handleDownloadPdf = useCallback(() => {
+    const columns = ["#", "Nom", "Type", "Tel", "Email", "Adresse", "Tâches", "Heures", "Coût total", "Créateur"];
+    const rows = techniciens.map((t) => [
+      t.id,
+      t.name,
+      t.type_level || "—",
+      t.phone || "—",
+      t.email || "—",
+      t.address || "—",
+      t.tasks_count || 0,
+      t.total_hours || 0,
+      t.total_cost ? `${t.total_cost} DH` : "—",
+      t.creator?.name || "—",
+    ]);
+    exportTablePdf("Liste des techniciens", columns, rows);
+  }, [techniciens]);
 
-                                                <td>
-                                                    <Link to={path_Techniciendashboard.replace(":technicienId", t.id)} className="btn btn-link text-primary">
-                                                        {t.name}
-                                                    </Link>
-                                                </td>
-                                                <td>{t.type_level}</td>
-                                                <td>{t.phone}</td>
-                                                <td>{t.email}</td>
-                                                <td>{t.address}</td>
-                                                <td>{t.creator.name}</td>
-                                                <td className="no-print">
-                                                    <a onClick={(e) => handleedit(e, t)} href="#!"><i className="ik ik-edit f-16 mr-15 text-green"></i></a>
-                                                    <a
-                                                        href="#"
-                                                        className="ik ik-trash-2 f-16 text-red"
-                                                        onClick={() => handleTrashClick(t.id)}
-                                                    >
-                                                    </a>
-                                                    {/* زر جديد */}
-                                                    {/* أيقونة جديدة لإضافة مهمة */}
-                                                    <a href="#!" onClick={() => handleAddTaskClick(t)}>
-                                                        <i className="ik ik-plus-square f-16 text-primary ml-2"></i>
-                                                    </a>
-                                                </td>
-                                            </tr>
-                                        ))
-                                        )}
-                                    </tbody>
-                                </table>
-                            </div>
-                            {pagination.total > pagination.per_page &&
-                                <nav aria-label="Page navigation example ">
-                                    <ul className="pagination float-right">
-                                        <li className={`page-item ${pagination.current_page === 1 ? 'disabled' : ''}`}>
-                                            <button className="page-link" onClick={() => handlePageChange(pagination.current_page - 1)}>Previous</button>
-                                        </li>
-                                        {[...Array(pagination.last_page)].map((_, i) => (
-                                            <li key={i} className={`page-item ${pagination.current_page === i + 1 ? 'active' : ''}`}>
-                                                <button className="page-link" onClick={() => handlePageChange(i + 1)}>
-                                                {i + 1}
-                                                </button>
-                                            </li>
-                                        ))}
-                                        <li className={`page-item ${pagination.current_page === pagination.last_page ? 'disabled' : ''}`}>
-                                            <button className="page-link" onClick={() => handlePageChange(pagination.current_page + 1)}>Next</button>
-                                        </li>
-                                    </ul>
-                                </nav>
-                            }
-                            { pagination.total &&
-                                <div className="col-sm-2 float-left">
-                                    <button onClick={handleDownloadPdf} className="btn btn-primary">
-                                        Imprimer
-                                    </button>
-                                </div>
-                            }
-                        </div>
-                </div>
+  {/* render */}
+  return (
+    <>
+       {/* 🔹 afficher les widgets seulement si des techniciens existent*/}
+                                       {techniciens.length > 0 && <TechniciansWidgets stats={stats} loading={loading}  />}
+      <div className="card shadow-sm border-0">
+        {/* Header */}
+        <div className="card-header bg-light d-flex justify-content-between align-items-center flex-wrap">
+          <h4 className="mb-2 mb-md-0">👷 Liste des techniciens</h4>
+          <div className="d-flex align-items-center gap-2 flex-wrap">
+            <div className="position-relative">
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="form-control ps-4"
+                placeholder="🔍 Rechercher un technicien..."
+                style={{ minWidth: "240px" }}
+              />
+              {loading && (
+                <div
+                  className="spinner-border spinner-border-sm text-primary position-absolute"
+                  style={{ right: "10px", top: "8px" }}
+                ></div>
+              )}
             </div>
+            <button onClick={() => setShowTechnicianModal(true)} className="btn btn-primary">
+              <i className="ik ik-user-plus me-1"></i> Ajouter
+            </button>
+            {techniciens.length > 0 && (
+              <button onClick={handleDownloadPdf} className="btn btn-outline-secondary">
+                <i className="ik ik-printer me-1"></i> Exporter PDF
+              </button>
+            )}
+          </div>
+        </div>
 
-            {/* Modal Confirmation */}
-            {showModal && (
-                <div className="modal show d-block" tabIndex="-1" role="dialog">
-                <div className="modal-dialog modal-dialog-centered" role="document">
-                    <div className="modal-content">
-                    <div className="modal-header">
-                        <h5 className="modal-title">Confirmation</h5>
-                        <button
-                        type="button"
-                        className="close"
-                        onClick={cancelDelete}
-                        aria-label="Close"
+        {/* Table */}
+        <div className="card-body p-0">
+          <div className="table-responsive">
+            <table className="table table-striped align-middle mb-0">
+              <thead className="table-light">
+                <tr>
+                  <th>#</th>
+                  <th>Nom</th>
+                  <th>Type</th>
+                  <th>Tâches</th>
+                  <th>Heures</th>
+                  <th>Coût total</th>
+                  <th>Tél</th>
+                  <th>Email</th>
+                  <th>Créateur</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan="10" className="text-center py-4">
+                      <div className="spinner-border text-primary"></div>
+                    </td>
+                  </tr>
+                ) : paginatedTechnicians.length === 0 ? (
+                  <tr>
+                    <td colSpan="10" className="text-center text-muted py-4">
+                      Aucun technicien trouvé.
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedTechnicians.map((t) => (
+                    <tr key={t.id}>
+                      <td>{t.id}</td>
+                      <td>
+                        <Link
+                          to={path_Techniciendashboard.replace(":technicienId", t.id)}
+                          className="text-primary fw-bold"
                         >
-                        <span aria-hidden="true">&times;</span>
-                        </button>
-                    </div>
-                    <div className="modal-body">
-                        <p>Êtes-vous sûr de vouloir supprimer ce client ?</p>
-                    </div>
-                    <div className="modal-footer">
-                        <button onClick={confirmDelete} className="btn btn-danger">
-                        Oui, Supprimer
-                        </button>
-                        <button onClick={cancelDelete} className="btn btn-secondary">
-                        Annuler
-                        </button>
-                    </div>
-                    </div>
-                </div>
-                </div>
-            )}
-            { /* add task */}
-            {/* عرض الـ Modal*/}
-            {showTaskModal && selectedTechnicien && (
-                <TechnicienTaskAdd
-                    technicien={selectedTechnicien}
-                    onClose={() => setShowTaskModal(false)}
-                />
-            )}
+                          {t.name}
+                        </Link>
+                      </td>
+                      <td>{t.type_level || "—"}</td>
+                      <td>{t.tasks_count || 0}</td>
+                      <td>{t.total_hours || 0}</td>
+                      <td>{t.total_cost ? `${t.total_cost} DH` : "—"}</td>
+                      <td>{t.phone || "—"}</td>
+                      <td>{t.email || "—"}</td>
+                      <td>{t.creator?.name || "—"}</td>
+                      <td>
+                        <div className="btn-group">
+                          <button
+                            className="btn btn-sm btn-outline-primary"
+                            title="Modifier"
+                            onClick={() => handleEditClick(t)}
+                          >
+                            <i className="ik ik-edit"></i>
+                          </button>
+                          <button
+                            className="btn btn-sm btn-outline-danger"
+                            title="Supprimer"
+                            onClick={() => handleTrashClick(t.id)}
+                          >
+                            <i className="ik ik-trash-2"></i>
+                          </button>
+                          <button
+                            className="btn btn-sm btn-outline-success"
+                            title="Ajouer Tache"
+                            //onClick={() => handleTrashClick(t.id)}
+                          >
+                            <i className="bi bi-list-task"></i>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
 
+          {/* Pagination */}
+          {techniciens.length > perPage && (
+            <div className="d-flex justify-content-between align-items-center p-3 border-top">
+              <div>
+                <label>Afficher</label>
+                <select
+                  className="form-select form-select-sm w-auto d-inline ms-2"
+                  value={perPage}
+                  onChange={(e) => {
+                    setPerPage(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                >
+                  {[5, 10, 25, 50].map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <ul className="pagination mb-0">
+                {[...Array(totalPages)].map((_, i) => (
+                  <li key={i} className={`page-item ${currentPage === i + 1 ? "active" : ""}`}>
+                    <button className="page-link" onClick={() => setCurrentPage(i + 1)}>
+                      {i + 1}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Modal d'ajout / modification */}
+      {showTechnicianModal &&
+        <TechniciansAddModal
+            show={showTechnicianModal}
+            onClose={closeModal}
+            technician={editingTechnician}
+            isEditing={isEditing}
+            onAdded={(message) => {
+            fetchTechniciens();
+            Swal.fire("✅ Succès", message, "success");
+            closeModal();
+            }}
+        />
+      }
     </>
+  );
 }

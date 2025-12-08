@@ -1,241 +1,323 @@
 //TechnicienDashboardList.jsx
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import { useProjectDashboard } from "../../../context/ProjectDashboarContext";
 import { useTechnicienDashboard } from "../../../context/TechnicienDashboardContext";
 import TechnicienTaskAdd from "../TechnicienTaskAdd";
 import TechnicienVehicles from "./TechnicienVehicles";
+import { Link } from "react-router-dom";
+import { Route_Vehicledashboard } from "../../../router";
+import Swal from "sweetalert2";
+import WidgetTechnicien from "./WidgetTechnicien";
+import { useTasks } from "../../../context/TasksContext";
 
-export default function TechnicienDashboardList({ onTechnicienLoaded }){
+export default function TechnicienDashboardList({ onTechnicienLoaded }) {
+  const { tchTasks, loading, refreshTasks, refreshStats } = useTechnicienDashboard();
+  const {deleteProjectTaskVehicle} = useTasks();
+  const { deleteProjectTask } = useProjectDashboard();
 
-    const { tchTasks, loading,refreshTasks,refreshStats } = useTechnicienDashboard();
-    const { deleteProjectTask } = useProjectDashboard();
-    const [errorMessage, setErrorMessage] = useState(null);
-    const [addMessage, setAddMessage] = useState(null);
-    const [showModal, setShowModal] = useState(false);
-    const [taskIdToDelete, setTaskIdToDelete] = useState(null);
-    const [taskToEdit, setTaskToEdit] = useState(null);
+  const [taskToEdit, setTaskToEdit] = useState(null);
+  const [showTaskModal, setShowTaskModal] = useState(false);
+  const [filter, setFilter] = useState({ date: "", project: "" });
 
-    const [showTaskModal, setShowTaskModal] = useState(false);
-    const [selectedTechnicien, setSelectedTechnicien] = useState(null);
+  const technicien = tchTasks?.technician;
+  const tasks = useMemo(() => technicien?.tasks || [], [technicien]);
+  const path_Vehicledashboard = Route_Vehicledashboard;
 
-    const handleedit = (e, task) => {
-        e.preventDefault();
-        setTaskToEdit(task);
-        setShowTaskModal(true);
-    };
-    /* trash click */
-    const handleTrashClick = useCallback((id) => {
-        setTaskIdToDelete(id);
-        setShowModal(true);
-    }, []);
-    /* confirm delete */
-    const confirmDelete = async () => {
+  /** ✅ Callback après chargement */
+  useEffect(() => {
+    if (!loading && technicien) {
+      onTechnicienLoaded(technicien);
+    }
+  }, [loading, technicien, onTechnicienLoaded]);
+
+  /** ✏️ Modifier une tâche */
+   const [isEditing, setIsEditing] = useState(false);
+  const handleEdit = useCallback((task) => {
+    setIsEditing(true);
+    setTaskToEdit(task);
+    setShowTaskModal(true);
+  }, []);
+
+  /** 🗑️ Supprimer une tâche */
+  const handleDelete = useCallback(
+    async (id) => {
+      const result = await Swal.fire({
+        title: "Êtes-vous sûr ?",
+        text: "Cette tâche sera supprimée définitivement.",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "Oui, supprimer",
+        cancelButtonText: "Annuler",
+        confirmButtonColor: "#d33",
+        cancelButtonColor: "#6c757d",
+      });
+
+      if (result.isConfirmed) {
         try {
-            const { message, errors: apiErrors } = await deleteProjectTask(taskIdToDelete);
-            if (apiErrors) {
-                setErrorMessage(apiErrors);
-            } else {
-                setErrorMessage(null);
-                setAddMessage(message);
+          const { message, errors } = await deleteProjectTask(id);
+          if (errors) {
+            Swal.fire("Erreur", errors.message || "Échec de la suppression", "error");
+          } else {
+            Swal.fire("Supprimé !", message, "success");
+            refreshTasks();
+            refreshStats();
+          }
+        } catch (err) {
+          Swal.fire("Erreur", err.response?.data?.message || "Erreur inattendue", "error");
+        }
+      }
+    },
+    [deleteProjectTask, refreshTasks, refreshStats]
+  );
+
+  /** ➕ Ajouter une tâche */
+  const handleAddTaskClick = useCallback(() => {
+    setTaskToEdit(null);
+    setShowTaskModal(true);
+  }, []);
+
+  /** 📄 PDF */
+  const handleDownloadPdf = useCallback(() => {
+    Swal.fire({
+      title: "📄 Bientôt disponible",
+      text: "L'exportation PDF est en cours de développement.",
+      icon: "info",
+      confirmButtonText: "OK",
+    });
+  }, []);
+
+  /** 🎯 Filtrage des tâches */
+  const filteredTasks = useMemo(() => {
+    return tasks.filter((task) => {
+      const matchDate = filter.date ? task.task_date === filter.date : true;
+      const matchProject = filter.project
+        ? task.project?.name?.toLowerCase().includes(filter.project.toLowerCase())
+        : true;
+      return matchDate && matchProject;
+    });
+  }, [tasks, filter]);
+  // 🧮 Widgets data
+  const widgets = useMemo(() => {
+    const today = new Date().toISOString().split("T")[0];
+    const todayTasks = tasks.filter((t) => t.task_date === today);
+    const totalHours = tasks.reduce((sum, t) => sum + (parseFloat(t.hours_worked) || 0), 0);
+    const totalCost = tasks.reduce((sum, t) => sum + (parseFloat(t.total_cost) || 0), 0);
+    const totalVehicles = new Set(
+      tasks.flatMap((t) => t.task_vehicles?.map((tv) => tv.vehicle_id) || [])
+    ).size;
+
+    return {
+      todayTasks: todayTasks.length,
+      totalHours,
+      totalCost,
+      totalVehicles,
+    };
+  }, [tasks]);
+   /** ---------------- Delete Task Vehicle ---------------- */
+const handleDeleteTaskVehicle = async (taskVehicleId) => {
+  const result = await Swal.fire({
+    title: "Êtes-vous sûr ?",
+    text: "Ce véhicule sera supprimé de la tâche.",
+    icon: "warning",
+    showCancelButton: true,
+    confirmButtonText: "Oui, supprimer",
+    cancelButtonText: "Annuler",
+    confirmButtonColor: "#d33",
+    cancelButtonColor: "#6c757d",
+  });
+
+  if (!result.isConfirmed) return;
+
+  try {
+    const response = await deleteProjectTaskVehicle(taskVehicleId);
+    Swal.fire("Supprimé !", response.message, "success");
+            refreshTasks();
+            refreshStats();
+  } catch (error) {
+    Swal.fire("Erreur", error.response?.data?.message || "Erreur inattendue", "error");
+  }
+};
+/** ---------------- Render ---------------- */
+  return (
+    <>
+        {<WidgetTechnicien widgets={widgets} loading={loading}/>}
+      <div className="col-md-12">
+        <div className="card shadow-sm border-0">
+          {/* ---------------- Header ---------------- */}
+          <div className="card-header bg-light d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h4 className="m-0">
+              <i className="ik ik-clipboard"></i> Tableau des tâches{" "}
+              {technicien && <span className="text-primary ms-2">{technicien.name}</span>}
+            </h4>
+
+            <div className="d-flex flex-wrap align-items-center gap-2">
+              <input
+                type="date"
+                className="form-control form-control-sm"
+                value={filter.date}
+                onChange={(e) => setFilter((f) => ({ ...f, date: e.target.value }))}
+              />
+              <input
+                type="text"
+                className="form-control form-control-sm"
+                placeholder="🔍 Rechercher par projet..."
+                value={filter.project}
+                onChange={(e) => setFilter((f) => ({ ...f, project: e.target.value }))}
+              />
+              <button
+                className="btn btn-outline-secondary btn-sm"
+                onClick={() => setFilter({ date: "", project: "" })}
+                title="Réinitialiser les filtres"
+              >
+                <i className="ik ik-refresh-ccw"></i>
+              </button>
+              <button className="btn btn-primary btn-sm" onClick={handleAddTaskClick}>
+                <i className="ik ik-plus"></i> Nouvelle tâche
+              </button>
+            </div>
+          </div>
+
+          {/* ---------------- Body ---------------- */}
+          <div className="card-body p-0">
+            {loading ? (
+              <div className="text-center py-5">
+                <div className="spinner-border text-primary" role="status"></div>
+                <p className="mt-3 text-muted">Chargement des données...</p>
+              </div>
+            ) : filteredTasks.length === 0 ? (
+              <div className="text-center py-5 text-muted">
+                <i className="ik ik-info f-32"></i>
+                <p className="mt-3">Aucune tâche ne correspond à votre recherche.</p>
+              </div>
+            ) : (
+              <div className="table-responsive">
+                <table className="table table-hover mb-0">
+                  <thead className="bg-light">
+                    <tr>
+                      <th>#</th>
+                      <th>Date</th>
+                      <th>Projet</th>
+                      <th>Véhicules</th>
+                      <th>Description</th>
+                      <th>Heures</th>
+                      <th>Taux horaire</th>
+                      <th>Coût total</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredTasks.map((task) => (
+                      <tr key={task.id}>
+                        <td>{task.id}</td>
+                        <td>{task.task_date}</td>
+                        <td>{task.project?.name || "—"}</td>
+                        <td>
+                          {/*Array.isArray(task.task_vehicles) && task.task_vehicles.length > 0 ? (
+                            task.task_vehicles.map((tv) => (
+                              <Link
+                                key={tv.vehicle?.id}
+                                to={path_Vehicledashboard.replace(":vehicleId", tv.vehicle?.id)}
+                                className="badge bg-light text-primary me-1"
+                              >
+                                {tv.vehicle?.name || "Sans nom"}
+                              </Link>
+                            ))
+
+                          ) : (
+                            "—"
+                          )*/}
+                          {Array.isArray(task.task_vehicles) && task.task_vehicles.length > 0 ? (
+                                    <ul className="list-unstyled mb-0">
+                                    {task.task_vehicles.map((tv) => (
+                                        <li
+                                        key={tv.id}
+                                        className="d-flex align-items-center justify-content-between border rounded px-2 py-1 mb-1 bg-light"
+                                        >
+                                        <Link
+                                            key={tv.vehicle?.id}
+                                            to={path_Vehicledashboard.replace(":vehicleId", tv.vehicle?.id)}
+                                            className="badge bg-light text-primary me-1"
+                                        >
+                                            {tv.vehicle?.name || "Sans nom"}
+                                        </Link>
+                                        <button
+                                            className="btn btn-sm btn-link text-danger p-0 ms-2"
+                                            title="Supprimer le véhicule"
+                                            onClick={() => handleDeleteTaskVehicle(tv.id)}
+                                        >
+                                            <i className="ik ik-trash-2"></i>
+                                        </button>
+                                        </li>
+                                    ))}
+                                    </ul>
+                                ) : (
+                                    <span className="text-muted">—</span>
+                                )}
+                        </td>
+                        <td>{task.description || "—"}</td>
+                        <td>{task.hours_worked}</td>
+                        <td>{task.hourly_rate}</td>
+                        <td className="fw-bold text-success">{task.total_cost}</td>
+                        <td>
+                          <div className="btn-group">
+                            <button
+                              onClick={() => handleEdit(task)}
+                              className="btn btn-sm btn-outline-success"
+                              title="Modifier"
+                            >
+                              <i className="ik ik-edit"></i>
+                            </button>
+                            <button
+                              onClick={() => handleDelete(task.id)}
+                              className="btn btn-sm btn-outline-danger"
+                              title="Supprimer"
+                            >
+                              <i className="ik ik-trash-2"></i>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* ---------------- Footer ---------------- */}
+          <div className="card-footer bg-light text-end">
+            <button onClick={handleDownloadPdf} className="btn btn-outline-secondary">
+              <i className="ik ik-printer"></i> Imprimer
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ✅ Modal Ajouter/Modifier une tâche */}
+      {showTaskModal && technicien && (
+
+            <TechnicienTaskAdd
+            show={showTaskModal}
+            onClose={() => {
+                    setShowTaskModal(false);
+                    setIsEditing(false);
+                }
+            }
+            technicien={technicien}
+            task={taskToEdit}
+            isEditing={isEditing}
+            onTaskAdded={(message) => {
                 refreshTasks();
                 refreshStats();
-            }
-            setShowModal(false);
-            setTaskIdToDelete(null);
-        } catch (error) {
-            if (error.response?.status === 403) {
-                setErrorMessage(error.response.data.message); // تخزين الرسالة
-            } else {
-                setErrorMessage( error );
-            }
-            setShowModal(false);
-        }
-    };
-    /* cancel Delete */
-    const cancelDelete = () => {
-        setShowModal(false);
-        setTaskIdToDelete(null);
-    };
+                Swal.fire("Ajouter/Modifier !", message, "success");
+                setTaskToEdit(null);
+                setIsEditing(false);
+            }}
+            />
+      )}
 
-    const handleAddTaskClick = () => {
-        setShowTaskModal(true);
-    };
-        // imprimer :
-    const handleDownloadPdf = () => {
-        /*const columns = ["#", "Numéro", "Date", "Montant Total", "Status"];
-        const rows = projects.map(t => [
-            t.id,
-            t.number,
-            t.date,
-            t.total_amount,
-            t.status,
-        ]);
-
-        exportTablePdf("Liste des Projects", columns, rows);*/
-    };
-
-    useEffect(() => {
-        if (!loading && tchTasks && tchTasks.technician) {
-            onTechnicienLoaded(tchTasks.technician);
-            setSelectedTechnicien(tchTasks.technician);
-        }
-    }, [loading, tchTasks, onTechnicienLoaded]);
-    return(
-        <>
-        <div className="col-md-12">
-            <div className="card">
-                    <div className="card-header d-block">
-                        <div className="col-sm-12">
-                            <h3>Tâches
-                                {" "}
-                                {tchTasks?.technician ? (
-                                    <span className="text-red">{tchTasks.technician.name}</span>
-                                ) : (
-                                    "Dashboard"
-                                )}
-                            </h3>
-                        </div>
-                        <div className="col-sm-2 text-end float-right">
-                            {/* زر لإضافة مهمة */}
-                            <button
-                                className="btn btn-primary"
-                                onClick={handleAddTaskClick}
-                            >
-                                <i className="ik ik-plus"></i> Ajouter Tâche
-                            </button>
-                        </div>
-                    </div>
-
-                    <div className="card-body p-0 table-border-style">
-                        {errorMessage && (
-                            <div className="alert alert-warning alert-dismissible fade show" role="alert">
-                                {typeof errorMessage === 'string'
-                                    ? errorMessage
-                                    : errorMessage?.message || 'Une erreur inconnue est survenue'}
-                                <button type="button" className="btn-close" onClick={() => setErrorMessage(null)}></button>
-                            </div>
-                        )}
-                        {addMessage && <div className="alert alert-success">{addMessage}</div>}
-                        <div className="table-responsive">
-                            <table className="table table-hover">
-                                <thead>
-                                    <tr>
-                                        <th>#</th>
-                                        <th>Date</th>
-                                        <th>Project</th>
-                                        <th>Véhicules</th>
-                                        <th>Description</th>
-                                        <th>Heures travaillées</th>
-                                        <th>Taux</th>
-                                        <th>Coût Total</th>
-                                        <th>Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {loading ? (
-                                        <tr>
-                                        <td colSpan="7" className="text-center">
-                                            <div className="spinner-border text-primary" role="status">
-                                            <span className="sr-only">Loading...</span>
-                                            </div>
-                                        </td>
-                                        </tr>
-                                    ) : Array.isArray(tchTasks?.technician?.tasks) && tchTasks.technician.tasks.length > 0 ? (
-                                        tchTasks.technician.tasks.map((c) => (
-                                        <tr key={c.id}>
-                                            <th scope="row">{c.id}</th>
-                                            <td>{c.task_date}</td>
-                                            <td>{c.project?.name}</td>
-                                            <td>
-                                                {Array.isArray(c.task_vehicles) && c.task_vehicles.length > 0
-                                                ? c.task_vehicles.map((tv) => tv.vehicle?.name ?? 'Sans Nom').join(', ')
-                                                : '—'}
-                                            </td>
-                                            <td>{c.description}</td>
-                                            <td>{c.hours_worked}</td>
-                                            <td>{c.hourly_rate}</td>
-                                            <td>{c.total_cost}</td>
-                                            <td>
-                                            <>
-                                                <a onClick={(e) => handleedit(e, c)} href="#!">
-                                                <i className="ik ik-edit f-16 mr-15 text-green"></i>
-                                                </a>
-                                                <a
-                                                href="#"
-                                                className="ik ik-trash-2 f-16 text-red"
-                                                onClick={() => handleTrashClick(c.id)}
-                                                ></a>
-                                            </>
-                                            </td>
-                                        </tr>
-                                        ))
-                                    ) : (
-                                        <tr>
-                                        <td colSpan="7" className="text-center">Aucune tasks trouvée.</td>
-                                        </tr>
-                                    )}
-                                </tbody>
-                            </table>
-
-                            <div className="col-sm-2 float-left">
-                                <button onClick={handleDownloadPdf} className="btn btn-primary">
-                                    Imprimer
-                                </button>
-                            </div>
-
-                        </div>
-                    </div>
-            </div>
-            {/* Modal Confirmation */}
-                {showModal && (
-                    <div className="modal show d-block" tabIndex="-1" role="dialog">
-                    <div className="modal-dialog modal-dialog-centered" role="document">
-                        <div className="modal-content">
-                        <div className="modal-header">
-                            <h5 className="modal-title">Confirmation</h5>
-                            <button
-                            type="button"
-                            className="close"
-                            onClick={cancelDelete}
-                            aria-label="Close"
-                            >
-                            <span aria-hidden="true">&times;</span>
-                            </button>
-                        </div>
-                        <div className="modal-body">
-                            <p>Êtes-vous sûr de vouloir supprimer ce Tâches ?</p>
-                        </div>
-                        <div className="modal-footer">
-                            <button onClick={confirmDelete} className="btn btn-danger">
-                            Oui, Supprimer
-                            </button>
-                            <button onClick={cancelDelete} className="btn btn-secondary">
-                            Annuler
-                            </button>
-                        </div>
-                        </div>
-                    </div>
-                    </div>
-                )}
-                { /* add task */}
-                {/* عرض الـ Modal*/}
-                {showTaskModal && selectedTechnicien && (
-                    <TechnicienTaskAdd
-                        technicien={selectedTechnicien}
-                        onClose={() => {
-                            setShowTaskModal(false);
-                            setTaskToEdit(null);   // ⬅️ فرغ الـ taskToEdit
-                        }}
-                        taskToEdit={taskToEdit} // ✅ تمرير المهمة للتعديل
-                        onTaskAdded={() => {
-                            refreshTasks();
-                            refreshStats();
-                        }}
-                    />
-                )}
-        </div>
-            {/* Technicien Vehicles Used */}
-            <TechnicienVehicles technician={tchTasks?.technician} ></TechnicienVehicles>
-        </>
-    )
+      {/* ✅ Véhicules utilisés */}
+      <TechnicienVehicles technician={technicien} />
+    </>
+  );
 }

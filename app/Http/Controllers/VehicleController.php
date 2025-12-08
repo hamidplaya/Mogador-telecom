@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ProjectTaskVehicle;
 use App\Models\Vehicle;
 use Illuminate\Http\Request;
 
@@ -12,10 +13,10 @@ class VehicleController extends Controller
      */
     public function index(Request $request)
     {
-        //
+            // --- 1️⃣ تحميل المركبات مع منشئها
         $query = Vehicle::with('creator');
 
-        // لو فيه باراميتر ?search=... نفّذ البحث
+        // --- 2️⃣ البحث إن وُجد
         if ($request->has('search') && !empty($request->search)) {
             $search = $request->search;
 
@@ -25,9 +26,42 @@ class VehicleController extends Controller
             });
         }
 
-        // رجّع النتيجة
-        //return $query->get();
-        return $query->paginate($request->input('per_page', 10));
+        // --- 3️⃣ جلب المركبات
+        $vehicles = $query->orderBy('id', 'desc')->get();
+
+        // --- 4️⃣ حساب الإحصائيات لكل مركبة
+        $vehicleStats = [];
+
+        foreach ($vehicles as $vehicle) {
+            // كل المهام المرتبطة بالمركبة من جدول ProjectTaskVehicle
+            $taskVehicles = ProjectTaskVehicle::with(['task.project', 'technician'])
+                ->where('vehicle_id', $vehicle->id)
+                ->get();
+
+            $tasksCount = $taskVehicles->count(); // عدد المهام
+            $uniqueTechnicians = $taskVehicles->pluck('technician_id')->unique()->count(); // عدد الفنيين المختلفين
+            $uniqueProjects = $taskVehicles
+                ->pluck('task.project_id')
+                ->filter()
+                ->unique()
+                ->count(); // عدد المشاريع المختلفة
+
+            // يمكنك إضافة حسابات إضافية هنا مثل المدة أو التكلفة إذا كانت متوفرة في task
+            $vehicleStats[] = [
+                'id' => $vehicle->id,
+                'name' => $vehicle->name,
+                'license_plate' => $vehicle->license_plate,
+                'description' => $vehicle->description,
+                'creator' => $vehicle->creator?->name,
+                'tasks_count' => $tasksCount,
+                'unique_technicians' => $uniqueTechnicians,
+                'unique_projects' => $uniqueProjects,
+            ];
+        }
+
+        // --- 5️⃣ إعادة البيانات بصيغة JSON
+        return response()->json($vehicleStats);
+
     }
     /**
      * Display a listing of the deleted Vehicles.
@@ -111,11 +145,26 @@ class VehicleController extends Controller
     public function destroy(Vehicle $vehicle)
     {
         //
-        $vehicle->delete();
+        try {
+            // حذف نهائي (force delete)
+            $vehicle->forceDelete();
 
-        return response()->json([
-            'message' => 'Vehicle deleted (soft delete) successfully.'
-        ]);
+            return response()->json([
+                'message' => 'Vehicle deleted (soft delete) successfully.'
+            ]);
+        } catch (\Illuminate\Database\QueryException $e) {
+            if ($e->getCode() === "23000") {
+                // خطأ FK → عندو devis أو مصاريف مرتبطة
+                return response()->json([
+                    'errors' => "Impossible de supprimer ce Vehicle car il contient des taches liées."
+                ], 403); // Conflict
+            }
+
+            return response()->json([
+                'errors' => "Erreur lors de la suppression du Vehicle.",
+                'error'   => $e->getMessage()
+            ], 500);
+        }
     }
     /**
      * Restore the specified resource from storage.

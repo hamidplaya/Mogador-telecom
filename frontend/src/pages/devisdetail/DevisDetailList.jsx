@@ -1,268 +1,347 @@
-import { useCallback, useState } from "react";
-import { exportTablePdf } from "../../api/pdfExporter";
-import { NumberToFrenchWords } from '../../api/NumberToFrenchWords';
-import { FormatNumberFR } from '../../api/FormatNumberFR';
+//DevisDetailList.jsx
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { NumberToFrenchWords } from "../../api/NumberToFrenchWords";
+import { FormatNumberFR } from "../../api/FormatNumberFR";
 import { useDevisDetails } from "../../context/DevisDetailContext";
-import { Link, useParams } from "react-router-dom";
-import DevisDetailAddService from "./DevisDetailAddService";
-import DevisDetailAddEquipment from "./DevisDetailAddEquipment";
-import { Route_Devis } from "../../router";
+import { exportDevisPdf } from "../../print/exportDevisPdf";
+import DevisAddItemModal from "./DevisAddItemModal";
+import DevisDetailsWidgets from "./DevisDetailsWidgets";
 
-export default function DevisDetailList(){
+export default function DevisDetailList({selecteddevisDetails}) {
+  const { devisDetails, fetchDevisDetails, deleteDevisDetail, devis, loading } = useDevisDetails();
+  const [deleteModal, setDeleteModal] = useState({ show: false, id: null });
+  const [showDevisModalItem, setShowDevisModalItem] = useState(false);
+  const [messages, setMessages] = useState({ success: null, error: null });
+  const [editingDevisItem, setEditingDevisItem] = useState(null);
+  const [isEditing, setIsEditing] = useState(false);
+  const [displayMode, setDisplayMode] = useState("ttc"); // "ht" or "ttc"
 
-    const { devisDetails, deleteDevisDetail, devis, loading } = useDevisDetails();
-    const [mode, setMode] = useState('Service'); // 'Service' or 'Equipment'
-    const [devisDetailsEdit, setDevisDetailsEdit] = useState(null);
-    const [showModal, setShowModal] = useState(false);
-    const [devisDetailIdToDelete, setDevisDetailIdToDelete] = useState(null);
-    const { devisId } = useParams();
-    const path_Devis = Route_Devis;
-    // افعل نفس الشيء مع باقي الدوال التي تعتمد على props أو state
+  /** ---------- ✅ Edit item ---------- */
+  const handleEditClick = useCallback((item) => {
+    setEditingDevisItem(item);
+    setIsEditing(true);
+    setShowDevisModalItem(true);
+  }, []);
 
-    const handleTypeChange = (e) => {
-        const value = e.target.value;
-        setMode(value);
+  /** ---------- ✅ Close modal ---------- */
+  const closeDevisItemAddModal = useCallback(() => {
+    setEditingDevisItem(null);
+    setIsEditing(false);
+    setShowDevisModalItem(false);
+  }, []);
 
-        // إذا كنت في وضع التعديل، أعد تعيين النوع والمعرف
-        if (devisDetailsEdit && Object.keys(devisDetailsEdit).length > 0) {
-            setDevisDetailsEdit(prev => ({
-                ...prev,
-                item_type: value,
-                item_id: null // إعادة تعيين المعرف لأن النوع تغير
-            }));
-        }
-    };
-    const handleTrashClick = useCallback((id) => {
-        setDevisDetailIdToDelete(id);
-        setShowModal(true);
-    }, []);
+  /** ---------- 🗑️ Delete handling ---------- */
+  const handleTrashClick = useCallback((id) => {
+    setDeleteModal({ show: true, id });
+  }, []);
 
+  const confirmDelete = useCallback(async () => {
+    const { message, errors } = await deleteDevisDetail(deleteModal.id);
+    if (errors) throw new Error(errors);
+    if (message){
+        fetchDevisDetails();
+        setMessages({ success: message, error: null });
+    }
+    setDeleteModal({ show: false, id: null });
+    setTimeout(() => setMessages({ success: null, error: null }), 2500);
+  }, [deleteModal.id, deleteDevisDetail]);
 
-    const confirmDelete = async () => {
-        await deleteDevisDetail(devisDetailIdToDelete);
-        setShowModal(false);
-        setDevisDetailIdToDelete(null);
-    };
+  const cancelDelete = useCallback(() => {
+    setDeleteModal({ show: false, id: null });
+  }, []);
 
-    const cancelDelete = () => {
-        setShowModal(false);
-        setDevisDetailIdToDelete(null);
-    };
+  /** ---------- 🧾 PDF ---------- */
+  const handleDownloadPdf = useCallback(() => {
+    if (!devisDetails?.length) return;
+    const columns = ["Désignation", "Qt", "Prix Unitaire", "Prix Total"];
+    let rows = [];
+    if (displayMode === "ht") {
+        rows = devisDetails.map((t) => {
+            const unit_ttc = t.unit_price * (1 + devis.tva_rate / 100);
+            const total_ttc = t.total_price * (1 + devis.tva_rate / 100);
 
-    /* what i add */
-    const handleedit = (e, itm) => {
-        e.preventDefault();
-        setDevisDetailsEdit(itm);
-        setMode(itm.item_type); // لتبديل بين Equipment و Service
-    };
-    // imprimer :
-   const handleDownloadPdf = () => {
-        const columns = ["Désignation", "Qt", "Prix Unitaire", "Prix Total"];
-        const rows = devisDetails.map(t => [
-            t.item.name,
+            return [
+                t.item?.name || "—",
+                t.quantity,
+                unit_ttc,
+                total_ttc,
+            ];
+        });
+    } else {
+        // HT (بدون TVA)
+        rows = devisDetails.map((t) => [
+            t.item?.name || "—",
             t.quantity,
             t.unit_price,
             t.total_price,
         ]);
-        const options = {
-            number: devis.number,
-            date: devis.date,
-            clientNumber: devis.project?.client?.name || '—',
-            clientId: devis.project?.client?.id || '—',
-            totals: {
-                ht: devis.total_ht,
-                tva: (devis.total_ttc - devis.total_ht),
-                ttc: devis.total_ttc
-            },
-            amountWords: NumberToFrenchWords(devis.total_ttc)
+    }
+
+    exportDevisPdf("Détail du devis", columns, rows, {
+      number: devis.number,
+      date: devis.date,
+      clientNumber: devis.project?.client?.name || "—",
+      clientId: devis.project?.client?.id || "—",
+      totals: {
+        ht: devis.total_ht,
+        tva: devis.total_ttc - devis.total_ht,
+        ttc: devis.total_ttc,
+      },
+      amountWords: NumberToFrenchWords(devis.total_ttc),
+      displayMode: displayMode,
+    });
+  }, [devis, devisDetails,displayMode]);
+
+
+  /** ---------- 🧮 Totals ---------- */
+  const totals = useMemo(() => ({
+    ht: FormatNumberFR(devis?.total_ht || 0),
+    tva: FormatNumberFR((devis?.total_ttc || 0) - (devis?.total_ht || 0)),
+    ttc: FormatNumberFR(devis?.total_ttc || 0),
+  }), [devis]);
+
+  /** ---------- Pagination ---------- */
+    // --- أعلى المكوّن: إضافة useState
+    const [page, setPage] = useState(1);
+    // اجعل itemsPerPage state قابل للتغيير
+    const [itemsPerPage, setItemsPerPage] = useState(10);
+
+    // حساب إجمالي الصفحات بناءً على itemsPerPage
+    const totalPages = Math.max(1, Math.ceil((devisDetails?.length || 0) / itemsPerPage));
+
+    // paginatedDetails يعتمد على page و itemsPerPage و devisDetails
+    const paginatedDetails = useMemo(() => {
+    const start = (page - 1) * itemsPerPage;
+    return (devisDetails || []).slice(start, start + itemsPerPage);
+    }, [page, itemsPerPage, devisDetails]);
+
+    // إذا تغير totalPages (مثلاً بعد حذف أو تغيير itemsPerPage) تأكد أن page لا تتجاوز الحد
+    useEffect(() => {
+    if (page > totalPages) {
+        setPage(totalPages);
+    }
+    }, [totalPages, page]);
+
+// --------- selected devisDetails ---------
+    useEffect(() => {
+        if (devis && selecteddevisDetails) {
+            selecteddevisDetails(devis);
         }
-        exportTablePdf("Détail du devis", columns, rows, options);
-
-    };
-    return <>
-            <div className="card">
-                <div className="card-header d-block">
-                    <div className="col-sm-12"><h3>Selectioner Type</h3></div>
-                    <div className="col-sm-12">
-                        <div className="col-md-6 float-left"><br/>
-                            <div className="form-group row">
-                                <label className="col-md-2 col-form-label" htmlFor="exampleitem_type">Type</label>
-                                <div className="col-md-6">
-                                    <select name="item_type" value={mode} className="form-control" id="exampleitem_type" onChange={handleTypeChange}
-                                     // disabled={devisDetailsEdit !== null && Object.keys(devisDetailsEdit).length > 0}
-                                    >
-                                        <option value={"Service"}>services</option>
-                                        <option value={"Equipment"}>equipements</option>
-                                    </select>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+    }, [devis, selecteddevisDetails]);
+  /** ---------- render ---------- */
+  return <>
+    {/* 🔹 afficher les widgets seulement si des factures existent */}
+                                {devisDetails.length > 0 && <DevisDetailsWidgets devisDetails={devisDetails} />}
+    <div className="card shadow-sm border-0 rounded-4">
+      {/* ---------- Header ---------- */}
+      <div className="card-header bg-light d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <h5 className="fw-bold mb-0 text-primary">🧾 Détail du devis</h5>
+        <div className="d-flex gap-2">
+          <button onClick={() => setShowDevisModalItem(true)} className="btn btn-outline-primary btn-sm">
+            <i className="ik ik-plus"></i> Ajouter un Article
+          </button>
+          {/* 🟦 خيارات الطباعة */}
+            <div className="d-flex align-items-center gap-2">
+                {/* 🔹 خيارات الطباعة */}
+                <select
+                    className="form-select form-select-sm"
+                    style={{ width: "180px" }}
+                    value={displayMode}
+                    onChange={(e) => setDisplayMode(e.target.value)}
+                >
+                    <option value="ttc">TTC فقط</option>
+                    <option value="ht">HT فقط (بدون TVA)</option>
+                </select>
             </div>
-            {mode === 'Service' && <DevisDetailAddService
-                devisid = {devisId}
-                editData={devisDetailsEdit}
-                onCancelEdit={() => setDevisDetailsEdit(null)}
-            />}
-            {mode === 'Equipment' && <DevisDetailAddEquipment
-                    devisid = {devisId}
-                    editData={devisDetailsEdit}
-                    onCancelEdit={() => setDevisDetailsEdit(null)}
-            />}
+          <button onClick={handleDownloadPdf} className="btn btn-primary btn-sm">
+            <i className="ik ik-printer me-1"></i> Imprimer
+          </button>
+        </div>
+      </div>
 
-            <div className="card">
-                <div className="card-header d-block">
-                    <div className="col-sm-12"><h3>Détail du devis</h3></div><br />
-                    <div className="col-sm-12">
-                        <div className="row">
-                            {devis && (
-                                    <>
-                                       <div className="col-md-3 col-6">
-                                            <strong>Client</strong>
-                                            <br />
-                                            <p className="text-muted">
-                                                {/*devis.project?.client?.name || '—'*/}
-                                                {devis.project?.client ? (
-                                                    <Link
-                                                    to={`${path_Devis}?client_id=${devis.project.client.id}`}
-                                                    className="ik ik-eye mr-5 text-red"
-                                                    title="Voir tous les Devis"
-                                                    >
-                                                    {devis.project?.client?.name}
-                                                    </Link>
-                                                ) : (
-                                                    <span className="text-muted">Aucun client</span>
-                                                )}
-                                            </p>
-                                        </div>
-                                        <div className="col-md-3 col-6">
-                                            <strong>Projet</strong>
-                                            <br />
-                                            <p className="text-muted">{devis.project?.name || '—'}</p>
-                                        </div>
-                                        <div className="col-md-3 col-6">
-                                            <strong>Devis</strong>
-                                            <br />
-                                            <p className="text-muted">{devis.number || '—'}</p>
-                                        </div>
+      {/* ---------- Body ---------- */}
+      <div className="card-body">
+        {/* ✅ Messages */}
+        {messages.error && (
+          <div className="alert alert-danger alert-dismissible fade show small">
+            {messages.error}
+            <button type="button" className="btn-close" onClick={() => setMessages({ ...messages, error: null })}></button>
+          </div>
+        )}
+        {messages.success && (
+          <div className="alert alert-success small mb-3">{messages.success}</div>
+        )}
 
-                                        <div className="col-md-3 col-6">
-                                            <strong>Status</strong>
-                                            <br />
-                                            <p className="text-muted">{devis.status || '—'}</p>
-                                        </div>
-
-                                    </>
-                                    )}
-                        </div>
-
-                    </div>
-                </div>
-                <div className="card-body p-0 table-border-style">
-                        <div className="table-responsive">
-                            <table className="table table-striped">
-                                <thead>
-                                    <tr>
-                                        <th>#</th>
-                                        <th>Désignation</th>
-                                        <th>Qt</th>
-                                        <th>Prix Unitaire</th>
-                                        <th>Prix Total</th>
-                                        <th>Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {loading ? (
-                                        <tr>
-                                        <td colSpan="7" className="text-center">
-                                            <div className="spinner-border text-primary" role="status">
-                                            <span className="sr-only">Loading...</span>
-                                            </div>
-                                        </td>
-                                        </tr>
-                                    ) : (
-                                    devisDetails.map((c) => (
-                                        <tr key={c.id}>
-
-                                            <th scope="row">
-                                                {c.id}
-                                            </th>
-                                            <td>{c.item?.name || '—'}</td>
-                                            <td>{c.quantity}</td>
-                                            <td>{c.unit_price}</td>
-                                            <td>{c.total_price}</td>
-                                            <td>
-                                                <a onClick={(e) => handleedit(e, c)} href="#!"><i className="ik ik-edit f-16 mr-15 text-green"></i></a>
-                                                <a
-                                                href="#"
-                                                className="ik ik-trash-2 f-16 text-red"
-                                                onClick={() => handleTrashClick(c.id)}
-                                                >
-                                                </a>
-                                            </td>
-                                        </tr>
-                                    ))
-                                    )}
-                                </tbody>
-                            </table>
-
-                        </div>
-                        <div className="table-responsive">
-                            <table className="table table-striped">
-                                <tbody><tr className="bg-light">
-                                <td className="text-end"><strong>Total HT:</strong></td>
-                                <td className="col-sm-2 text-end">{FormatNumberFR(devis.total_ht)} DH</td>
-                                </tr>
-                                <tr className="bg-light">
-                                <td className="text-end"><strong>Montant TVA:</strong></td>
-                                <td className="col-sm-2 text-end">{FormatNumberFR(devis.total_ttc - devis.total_ht)} DH</td>
-                                </tr>
-                                <tr className="bg-light">
-                                <td className="text-end"><strong>Net à Payer:</strong></td>
-                                <td className="col-sm-2 text-end">{FormatNumberFR(devis.total_ttc)} DH</td>
-                                </tr>
-                            </tbody></table>
-                        </div>
-                        <div className="col-sm-2 float-right"><br/>
-                            <button onClick={handleDownloadPdf} className="btn btn-primary">
-                                Imprimer
-                            </button>
-                        </div>
-                </div>
-            </div>
-
-            {/* Modal Confirmation */}
-            {showModal && (
-                <div className="modal show d-block" tabIndex="-1" role="dialog">
-                <div className="modal-dialog modal-dialog-centered" role="document">
-                    <div className="modal-content">
-                    <div className="modal-header">
-                        <h5 className="modal-title">Confirmation</h5>
-                        <button
-                        type="button"
-                        className="close"
-                        onClick={cancelDelete}
-                        aria-label="Close"
-                        >
-                        <span aria-hidden="true">&times;</span>
-                        </button>
-                    </div>
-                    <div className="modal-body">
-                        <p>Êtes-vous sûr de vouloir supprimer cette Article ?</p>
-                    </div>
-                    <div className="modal-footer">
-                        <button onClick={confirmDelete} className="btn btn-danger">
-                        Oui, Supprimer
-                        </button>
-                        <button onClick={cancelDelete} className="btn btn-secondary">
-                        Annuler
-                        </button>
-                    </div>
-                    </div>
-                </div>
-                </div>
+        {/* ---------- Table ---------- */}
+        <div className="table-responsive border rounded-3">
+        <table className="table table-hover mb-0 align-middle">
+            <thead className="bg-light text-secondary">
+            <tr>
+                <th>#</th>
+                <th>Désignation</th>
+                <th>Qt</th>
+                <th>PU</th>
+                <th>Total</th>
+                <th>Action</th>
+            </tr>
+            </thead>
+            <tbody>
+            {loading ? (
+                <tr>
+                <td colSpan="6" className="text-center py-4">
+                    <div className="spinner-border text-primary" />
+                </td>
+                </tr>
+            ) : paginatedDetails.length ? (
+                paginatedDetails.map((c, i) => (
+                <tr key={c.id || i}>
+                    <td>{(page - 1) * itemsPerPage + i + 1}</td>
+                    <td>{c.item?.name || "—"}</td>
+                    <td>{c.quantity}</td>
+                    <td>{FormatNumberFR(c.unit_price)} DH</td>
+                    <td>{FormatNumberFR(c.total_price)} DH</td>
+                    <td>
+                    <button
+                        className="btn btn-sm text-success me-2"
+                        onClick={() => handleEditClick(c)}
+                        title="Modifier"
+                    >
+                        <i className="ik ik-edit"></i>
+                    </button>
+                    <button
+                        className="btn btn-sm text-danger"
+                        onClick={() => handleTrashClick(c.id)}
+                        title="Supprimer"
+                    >
+                        <i className="ik ik-trash-2"></i>
+                    </button>
+                    </td>
+                </tr>
+                ))
+            ) : (
+                <tr>
+                <td colSpan="6" className="text-center text-muted py-4">
+                    Aucun article trouvé
+                </td>
+                </tr>
             )}
+            </tbody>
+        </table>
 
-    </>
+        {/* Pagination Controls */}
+        {totalPages > 1 && (
+            <div className="d-flex justify-content-center align-items-center gap-3 mt-3 flex-wrap">
+            <span className="text-muted small">
+                Page <strong>{page}</strong> sur <strong>{totalPages}</strong> — {devisDetails.length} articles
+            </span>
+
+            <div className="d-flex align-items-center gap-2">
+                <label htmlFor="perPage" className="fw-semibold mb-0">Afficher :</label>
+                <select
+                    id="perPage"
+                    className="form-select form-select-sm"
+                    style={{ width: "100px" }}
+                    value={itemsPerPage}
+                    onChange={(e) => {
+                        const v = Number(e.target.value) || 1;
+                        setItemsPerPage(v);
+                        setPage(1); // reset to first page to avoid out-of-range
+                    }}
+                >
+                {[2, 5, 10, 25, 50].map((size) => (
+                    <option key={size} value={size}>{size}</option>
+                ))}
+                </select>
+            </div>
+
+            <button
+                className="btn btn-sm btn-outline-secondary rounded-pill px-3"
+                onClick={() => setPage((p) => Math.max(p - 1, 1))}
+                disabled={page === 1}
+            >
+                ←
+            </button>
+            <span className="fw-bold">{page} / {totalPages}</span>
+            <button
+                className="btn btn-sm btn-outline-secondary rounded-pill px-3"
+                onClick={() => setPage((p) => Math.min(p + 1, totalPages))}
+                disabled={page === totalPages}
+            >
+                →
+            </button>
+            </div>
+        )}
+        </div>
+
+        {/* ---------- Totals ---------- */}
+        <div className="mt-3 d-flex justify-content-end">
+          <table className="table table-sm w-auto text-end">
+            <tbody>
+              <tr><td><strong>Total HT:</strong></td><td>{totals.ht} DH</td></tr>
+              <tr><td><strong>TVA:</strong></td><td>{totals.tva} DH</td></tr>
+              <tr><td><strong>Net à Payer:</strong></td><td>{totals.ttc} DH</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* ---------- Delete Modal ---------- */}
+      {deleteModal.show && (
+        <ConfirmModal
+          title="Confirmation"
+          message="Êtes-vous sûr de vouloir supprimer cet article ?"
+          onConfirm={confirmDelete}
+          onCancel={cancelDelete}
+        />
+      )}
+
+      {/* ---------- Add/Edit Modal ---------- */}
+      <DevisAddItemModal
+        show={showDevisModalItem}
+        onClose={closeDevisItemAddModal}
+        devisItem={editingDevisItem}
+        isEditing={isEditing}
+        onAdded={(message) => {
+          fetchDevisDetails();
+          setMessages({ success: message, error: null });
+          closeDevisItemAddModal();
+          setTimeout(() => setMessages({ success: null, error: null }), 3000);
+        }}
+      />
+    </div>
+    {/* 🌈 Custom Styles */}
+      <style jsx="true">{`
+        .table-hover tbody tr:hover {
+          background-color: #f8f9fa;
+        }
+        .badge {
+          font-size: 0.8rem;
+        }
+      `}</style>
+  </>
+}
+
+/* ✅ Generic confirmation modal */
+function ConfirmModal({ title, message, onConfirm, onCancel }) {
+  return (
+    <div className="modal fade show d-block" tabIndex="-1">
+      <div className="modal-dialog modal-dialog-centered">
+        <div className="modal-content shadow border-0">
+          <div className="modal-header bg-light">
+            <h5 className="modal-title text-danger">
+              <i className="ik ik-alert-triangle me-2"></i> {title}
+            </h5>
+            <button type="button" className="btn-close" onClick={onCancel}></button>
+          </div>
+          <div className="modal-body">{message}</div>
+          <div className="modal-footer">
+            <button onClick={onConfirm} className="btn btn-danger">
+              <i className="ik ik-trash me-1"></i> Supprimer
+            </button>
+            <button onClick={onCancel} className="btn btn-secondary">Annuler</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }

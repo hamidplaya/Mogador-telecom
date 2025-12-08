@@ -21,6 +21,7 @@ return new class extends Migration
                 ->cascadeOnUpdate();
             $table->string('number')->index();
             $table->date('date')->index();
+            $table->date('expiration_date')->index();
             $table->decimal('total_amount', 10, 2)->default(0);
             $table->decimal('tva_rate', 5, 2)->default(20.00);   // نسبة TVA
             $table->decimal('total_ht', 10, 2)->default(0.00);   // المجموع بدون TVA

@@ -1,253 +1,313 @@
-import { useEffect, useState } from "react";
-import { useProjectDashboard } from "../../context/ProjectDashboarContext";
-import ProjectAutocomplete from "../autocomplete/ProjectAutocomplete.jsx";
-import { validateProjectTask } from "../../validators/Validator.js";
-import VehicleAutocomplete from "../autocomplete/VehicleAutocomplete.jsx";
+//TechnicienTaskAdd.jsx
 
-export default function TechnicienTaskAdd({ technicien, taskToEdit, onClose, onTaskAdded }) {
+import { useState, useEffect } from "react";
+import SelectProjectModal from "../projects/SelectProjectModal";
+import SelectVehicleModal from "../projects/tasks/SelectVehicleModal";
+import { validateProjectTask } from "../../validators/Validator";
+import { useTasks } from "../../context/TasksContext";
+import { ExpensesProvider } from "../../context/ExpensesContext";
 
+export default function TechnicienTaskAdd({
+  show,
+  onClose,
+  technicien = null,
+  task = null,
+  isEditing = false,
+  onTaskAdded,
+}) {
+  const { addTask, updateTask } = useTasks();
+  const [loading, setLoading] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+  const [formErrors, setFormErrors] = useState({});
+  const [showSelectVehicleModal, setShowSelectVehicleModal] = useState(false);
+  const [showSelectProjectModal, setShowSelectProjectModal] = useState(false);
 
-    const { addProjectTask,updateProjectTasks } = useProjectDashboard();
-    const [formErrors, setFormErrors] = useState({});
-    //const [errors, setErrors] = useState({});
-    const [addMessage, setAddMessage] = useState(null);
-    const [errorMessage, setErrorMessage] = useState(null);
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    //const [loading, setLoading] = useState(false);
-    const initialTask = taskToEdit || {
-        technician_id: technicien.id,
-        vehicle_id: "",
-        task_date: "",
-        project_id: "",
-        description: "",
-        hours_worked: "",
-        hourly_rate: "",
-        total_cost: "",
-    };
-    const [task, setTask] = useState(initialTask);
-    const [selectedProjectName, setSelectedProjectName] = useState("");
-    const [selectedVehicleName, setSelectedVehicleName] = useState("");
+  const initialForm = {
+    technician_id: technicien?.id || "",
+    project_id: "",
+    vehicle_id: "",
+    description: "",
+    task_date: new Date().toISOString().split("T")[0],
+    hours_worked: "",
+    hourly_rate: "",
+    total_cost: "",
+  };
+  const [form, setForm] = useState(initialForm);
+  const [selectedProject, setSelectedProject] = useState(null);
+  const [selectedVehicle, setSelectedVehicle] = useState(null);
 
-    const handleChange = (e) => {
-        const { name, value } = e.target;
-         // تحديث القيمة المدخلة
-        let updatedTask = { ...task, [name]: value };
+  // ✅ تعبئة البيانات عند الفتح
+  useEffect(() => {
+    if (!show) return;
 
-        // تحويل القيم لأرقام
-        const hours = parseFloat(updatedTask.hours_worked) || 0;
-        const rate = parseFloat(updatedTask.hourly_rate) || 0;
-        const cost = parseFloat(updatedTask.total_cost) || 0;
+    setFeedback(null);
+    setFormErrors({});
 
-        // منطق التحديث التلقائي
-        if (name === "total_cost" && hours > 0) {
-            updatedTask.hourly_rate = (parseFloat(value) / hours).toFixed(2);
-        } else if (name === "hourly_rate" && hours > 0) {
-            updatedTask.total_cost = (parseFloat(value) * hours).toFixed(2);
-        } else if (name === "hours_worked") {
-            if (rate > 0) {
-                updatedTask.total_cost = (rate * parseFloat(value)).toFixed(2);
-            } else if (cost > 0) {
-                updatedTask.hourly_rate = (cost / parseFloat(value)).toFixed(2);
-            }
-        }
-        // تحديث الحالة
-        setTask(updatedTask);
-    };
+    if (isEditing && task) {
+      setForm({
+        id: task.id,
+        technician_id: task.technician_id,
+        project_id: task.project_id,
+        vehicle_id: task.task_vehicles?.[0]?.vehicle_id || "",
+        description: task.description || "",
+        task_date: task.task_date?.slice(0, 10) || new Date().toISOString().split("T")[0],
+        hours_worked: task.hours_worked || "",
+        hourly_rate: task.hourly_rate || "",
+        total_cost: task.total_cost || "",
+      });
+      setSelectedProject(task.project || null);
+      setSelectedVehicle(task.task_vehicles?.[0]?.vehicle || null);
+    } else {
+      setForm(initialForm);
+      setSelectedProject(null);
+      setSelectedVehicle(null);
+    }
+  }, [show, isEditing, task]);
 
-    const handleform = async (e) => {
-        e.preventDefault();
+  // 🧮 حساب تلقائي
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    let updated = { ...form, [name]: value };
 
-        const errors = validateProjectTask(task);
-        if (Object.keys(errors).length > 0) {
-            setFormErrors(errors);
-            return;
-        }
+    const h = parseFloat(updated.hours_worked) || 0;
+    const r = parseFloat(updated.hourly_rate) || 0;
 
-        setIsSubmitting(true);
+    if (name === "hours_worked" && r > 0) {
+      updated.total_cost = (h * r).toFixed(2);
+    } else if (name === "hourly_rate" && h > 0) {
+      updated.total_cost = (h * r).toFixed(2);
+    } else if (name === "total_cost" && h > 0) {
+      updated.hourly_rate = (value / h).toFixed(2);
+    }
 
-        let response;
-        if (taskToEdit) {
-            let cleanTask = { ...task };
-            // إذا في وضع التعديل وتم تفريغ المركبة، نحولها إلى null
-            if ( (!cleanTask.vehicle_id || cleanTask.vehicle_id === "")) {
-                cleanTask.vehicle_id = null;
-            }
-            response = await updateProjectTasks(taskToEdit.id, cleanTask);
-        } else {
-            response = await addProjectTask(task);
-        }
+    setForm(updated);
+  };
 
-        const { message, errors: apiErrors } = response;
+  // 🚀 إرسال
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const errors = validateProjectTask(form);
+    if (Object.keys(errors).length) {
+      setFormErrors(errors);
+      return;
+    }
 
-        if (apiErrors) {
-            setFormErrors(apiErrors);
-            setErrorMessage(apiErrors);
-        } else {
-            setFormErrors({});
-            setErrorMessage(null);
-            setAddMessage(message);
-            if (onTaskAdded) onTaskAdded();
-            handleClose();
-        }
+    setLoading(true);
+    setFeedback(null);
 
-        setIsSubmitting(false);
-    };
-        // اجعل الرسالة تختفي بعد 1 دقيقة
-    useEffect(() => {
-        if (addMessage) {
-            const timer = setTimeout(() => setAddMessage(null), 2000);
-            return () => clearTimeout(timer);
-        }
-    }, [addMessage]);
+    try {
+      const res = isEditing
+        ? await updateTask(form.id, form)
+        : await addTask({ ...form, technician_id: technicien.id });
 
-    const handleClose = () => {
-        setTask({
-            technician_id: technicien.id,
-            vehicle_id: "",
-            task_date: "",
-            project_id: "",
-            description: "",
-            hours_worked: "",
-            hourly_rate: "",
-            total_cost: "",
-        });
-        setSelectedProjectName("");
-        setSelectedVehicleName("");
-        setFormErrors({});
-        setErrorMessage(null);
-        setAddMessage(null);
-        onClose();
-    };
+      if (res.errors) {
+        setFeedback({ type: "danger", message: res.errors });
+      } else {
+        setFeedback({ type: "success", message: res.message });
+        setTimeout(() => {
+          onTaskAdded(res.message);
+          onClose();
+        }, 800);
+      }
+    } catch (err) {
+      setFeedback({
+        type: "danger",
+        message: err.response?.data?.message || "Erreur inattendue",
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    return (
-        <div className="modal show d-block" tabIndex="-1" role="dialog">
-            <div className="modal-dialog modal-lg  modal-dialog-centered" role="document">
-                <div className="modal-content">
-                    <div className="modal-header">
-                        <h5 className="modal-title">
-                            Ajouter une Tâche pour {technicien.name}
-                        </h5>
-                        <button type="button" className="close" onClick={handleClose}>
-                            <span aria-hidden="true">&times;</span>
-                        </button>
-                    </div>
-                    <div className="modal-body">
-                        {errorMessage && (
-                            <div className="alert alert-warning alert-dismissible fade show" role="alert">
-                                {typeof errorMessage === 'string' ? errorMessage : errorMessage?.message || 'Une erreur inconnue est survenue'}
-                                <button type="button" className="btn-close" onClick={() => setErrorMessage(null)}></button>
-                            </div>
+  if (!show) return null;
+
+  return (
+    <>
+      <div className="modal fade show d-block" tabIndex="-1">
+        <div className="modal-dialog modal-dialog-centered modal-lg">
+          <div className="modal-content border-0 shadow-lg">
+            <div className="modal-header bg-light">
+              <h5 className="modal-title">
+                {isEditing ? "✏️ Modifier la tâche" : "➕ Nouvelle tâche"}{" "}
+                {technicien && <span className="text-primary">({technicien.name})</span>}
+              </h5>
+              <button type="button" className="btn-close" onClick={onClose}></button>
+            </div>
+
+            <form onSubmit={handleSubmit}>
+              <div className="modal-body">
+                {feedback && (
+                  <div className={`alert alert-${feedback.type}`} role="alert">
+                    {feedback.message}
+                  </div>
+                )}
+
+                {/* 📅 Date */}
+                <div className="mb-3">
+                  <label className="form-label">Date de la tâche</label>
+                  <input
+                    type="date"
+                    name="task_date"
+                    value={form.task_date}
+                    onChange={handleChange}
+                    className={`form-control ${formErrors.task_date ? "is-invalid" : ""}`}
+                  />
+                  {formErrors.task_date && (
+                    <div className="invalid-feedback">{formErrors.task_date}</div>
+                  )}
+                </div>
+
+                {/* 🧱 Projet */}
+                <div className="mb-3">
+                  <label className="form-label">Projet</label>
+                  <div className="input-group">
+                    <input
+                      type="text"
+                      readOnly
+                      className={`form-control ${formErrors.project_id ? "is-invalid" : ""}`}
+                      value={selectedProject?.name || ""}
+                      placeholder="Sélectionner un projet"
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-outline-primary"
+                      onClick={() => setShowSelectProjectModal(true)}
+                    >
+                      <i className="ik ik-search"></i>
+                    </button>
+                  </div>
+                  {formErrors.project_id && (
+                    <div className="text-danger small">{formErrors.project_id}</div>
+                  )}
+                </div>
+
+                {/* 🚗 Véhicule */}
+                <div className="mb-3">
+                  <label className="form-label">Véhicule</label>
+                  <div className="input-group">
+                    <input
+                      type="text"
+                      readOnly
+                      className={`form-control ${formErrors.vehicle_id ? "is-invalid" : ""}`}
+                      value={selectedVehicle?.name || ""}
+                      placeholder="Sélectionner un véhicule"
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-outline-primary"
+                      onClick={() => setShowSelectVehicleModal(true)}
+                    >
+                      <i className="ik ik-truck"></i>
+                    </button>
+                  </div>
+                  {formErrors.vehicle_id && (
+                    <div className="text-danger small">{formErrors.vehicle_id}</div>
+                  )}
+                </div>
+
+                {/* 📝 Description */}
+                <div className="mb-3">
+                  <label className="form-label">Description</label>
+                  <textarea
+                    name="description"
+                    value={form.description}
+                    onChange={handleChange}
+                    rows="2"
+                    className={`form-control ${formErrors.description ? "is-invalid" : ""}`}
+                  ></textarea>
+                  {formErrors.description && (
+                    <div className="text-danger small">{formErrors.description}</div>
+                  )}
+                </div>
+
+                {/* 🕒 Hours & Rate & Cost */}
+                <div className="row g-3">
+                    <div className="col-md-4">
+                        <label className="form-label">Heures</label>
+                        <input
+                            type="number"
+                            name="hours_worked"
+                            value={form.hours_worked}
+                            onChange={handleChange}
+                            className={`form-control ${formErrors.hours_worked ? "is-invalid" : ""}`}
+                        />
+                        {formErrors.hours_worked && (
+                            <div className="text-danger small">{formErrors.hours_worked}</div>
                         )}
-                        {addMessage && <div className="alert alert-success">{addMessage}</div>}
-                        <form onSubmit={handleform}>
-                            <div className="form-group">
-                                <ProjectAutocomplete
-                                    onSelect={(project) => {
-                                        // مثلا: احفظ الـ ID في الـ form:
-                                        if (project === null) {
-                                            // Clear project
-                                            setTask({ ...task, project_id: null }); // ✅ set to null
-                                            setSelectedProjectName("");
-                                        } else {
-                                            setTask({ ...task, project_id: project.id });
-                                            setSelectedProjectName(project.name);
-                                        }
-                                    }}
-                                    value={taskToEdit?.project?.name || ""}
-                                />
-                                {formErrors.project_id && <p className="text-danger">{formErrors.project_id[0]}</p>}
-                            </div>
-                            <div className="form-group">
-                                <VehicleAutocomplete
-                                    value={taskToEdit?.task_vehicles?.[0]?.vehicle.name || ""}   // ✅ ملي كنعدل كيعمر
-                                    onSelect={(vehicle) => {
-                                        if (vehicle === null) {
-                                            const { vehicle_id: _, ...rest } = task;
-                                            setTask(rest); // حذف vehicle_id
-                                            setSelectedVehicleName(""); // تفريغ الاسم
-                                        } else {
-                                            setTask({ ...task, vehicle_id: vehicle.id });
-                                            setSelectedVehicleName(vehicle.name); // حفظ الاسم
-                                        }
-                                    }}
-                                />
-                            {formErrors.vehicle_id && <p className="text-danger">{formErrors.vehicle_id[0]}</p>}
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="Inputtask_date">Date</label>
-                                <input
-                                    type="date"
-                                    name="task_date"
-                                    className={`form-control ${formErrors.task_date ? 'is-invalid' : ''}`} id="Inputtask_date"
-                                    value={task.task_date|| ""}
-                                    onChange={handleChange}
-                                    placeholder="Date"
-                                />
-                                {formErrors.task_date && <div className="text-danger">{formErrors.task_date[0]}</div>}
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="Inputdescription">Description</label>
-                                <textarea
-                                    rows="4"
-                                    name="description"
-                                    className={`form-control ${formErrors.description ? 'is-invalid' : ''}`} id="Inputdescription"
-                                    value={task.description|| ""}
-                                    onChange={handleChange}
-                                    placeholder="Description"
-                                />
-                                {formErrors.description && <div className="text-danger">{formErrors.description[0]}</div>}
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="Inputhours_worked">Heures Travaillées</label>
-                                <input
-                                    type="number"
-                                    name="hours_worked"
-                                    className={`form-control ${formErrors.hours_worked ? 'is-invalid' : ''}`} id="Inputhours_worked"
-                                    value={task.hours_worked|| ""}
-                                    onChange={handleChange}
-                                    placeholder="Heures Travaillées"
-                                />
-                                {formErrors.hours_worked && <div className="text-danger">{formErrors.hours_worked[0]}</div>}
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="Inputhourly_rate">Taux Horaire</label>
-                                <input
-                                    type="number"
-                                    name="hourly_rate"
-                                    className={`form-control ${formErrors.hourly_rate ? 'is-invalid' : ''}`} id="Inputhourly_rate"
-                                    value={task.hourly_rate|| ""}
-                                    onChange={handleChange}
-                                    placeholder="Taux Horaire"
-                                />
-                                {formErrors.hourly_rate && <div className="text-danger">{formErrors.hourly_rate[0]}</div>}
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="Inputtotal_cost">Coût Total</label>
-                                <input
-                                    type="number"
-                                    name="total_cost"
-                                    className={`form-control ${formErrors.total_cost ? 'is-invalid' : ''}`} id="Inputtotal_cost"
-                                    value={task.total_cost|| ""}
-                                    onChange={handleChange}
-                                    placeholder="Coût Total"
-                                />
-                                {formErrors.total_cost && <div className="text-danger">{formErrors.total_cost[0]}</div>}
-                            </div>
-
-
-                            <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
-                                {isSubmitting
-                                    ? (taskToEdit ? "Mise à jour..." : "Création...")   // ⏳ لما كاين submit
-                                    : (taskToEdit ? "Mettre à jour" : "Créer")          // ✅ العادي
-                                }
-                            </button>
-                            <button type="button" className="btn btn-secondary ml-2" onClick={handleClose}>
-                                Annuler
-                            </button>
-                        </form>
+                    </div>
+                    <div className="col-md-4">
+                        <label className="form-label">Taux horaire (€)</label>
+                        <input
+                            type="number"
+                            name="hourly_rate"
+                            value={form.hourly_rate}
+                            onChange={handleChange}
+                            className={`form-control ${formErrors.hourly_rate ? "is-invalid" : ""}`}
+                        />
+                        {formErrors.hourly_rate && (
+                            <div className="text-danger small">{formErrors.hourly_rate}</div>
+                        )}
+                    </div>
+                    <div className="col-md-4">
+                        <label className="form-label">Total (€)</label>
+                        <input
+                            type="number"
+                            name="total_cost"
+                            value={form.total_cost}
+                            onChange={handleChange}
+                            className={`form-control ${formErrors.total_cost ? "is-invalid" : ""}`}
+                        />
+                        {formErrors.total_cost && (
+                            <div className="text-danger small">{formErrors.total_cost}</div>
+                        )}
                     </div>
                 </div>
-            </div>
+              </div>
+
+              <div className="modal-footer bg-light">
+                <button type="button" className="btn btn-secondary" onClick={onClose}>
+                  Annuler
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={loading}>
+                  {loading ? (
+                    <span>
+                      <span className="spinner-border spinner-border-sm me-2"></span>
+                      {isEditing ? "Mise à jour..." : "Ajout..."}
+                    </span>
+                  ) : isEditing ? (
+                    "Mettre à jour"
+                  ) : (
+                    "Ajouter"
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
-    );
+      </div>
+
+      {/* 🔽 Sélection modales */}
+      <SelectVehicleModal
+        show={showSelectVehicleModal}
+        onClose={() => setShowSelectVehicleModal(false)}
+        onSelect={(veh) => {
+          setSelectedVehicle(veh);
+          setForm((f) => ({ ...f, vehicle_id: veh.id }));
+          setShowSelectVehicleModal(false);
+        }}
+      />
+
+      <ExpensesProvider>
+        <SelectProjectModal
+          show={showSelectProjectModal}
+          onClose={() => setShowSelectProjectModal(false)}
+          onSelect={(p) => {
+            setSelectedProject(p);
+            setForm((f) => ({ ...f, project_id: p.id }));
+            setShowSelectProjectModal(false);
+          }}
+        />
+      </ExpensesProvider>
+    </>
+  );
 }

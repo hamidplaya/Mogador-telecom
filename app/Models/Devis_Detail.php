@@ -12,6 +12,7 @@ class Devis_Detail extends Model
 {
     //
     use HasFactory,SoftDeletes;
+    protected $table = 'devis_details';
     protected $fillable = [
         'devis_id', 'item_type', 'item_id', 'quantity','unit_price', 'total_price','created_by',
     ];

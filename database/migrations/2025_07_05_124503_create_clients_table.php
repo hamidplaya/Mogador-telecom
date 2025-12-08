@@ -16,7 +16,7 @@ return new class extends Migration
             $table->string('name', 50)->index();
             $table->string('phone', 10)->unique()->nullable();
             $table->string('address')->nullable()->index();
-            $table->string('email', 60)->unique();
+            $table->string('email', 60)->unique()->nullable();
             // explicit foreign key
             $table->unsignedBigInteger('created_by');
             $table->foreign('created_by', 'fk_clients_created_by')->references('id')->on('users')->restrictOnDelete()->cascadeOnUpdate();

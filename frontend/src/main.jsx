@@ -11,15 +11,30 @@ import "@fontsource/nunito-sans/600.css";
 import "@fontsource/nunito-sans/700.css";
 import "@fontsource/nunito-sans/800.css";
 
-/* أمثلة استيراد CSS (لو ثبتت من npm أو وضعت داخل src)*/
+/* Sidebar.css
+import "./Sidebar.css";*/
+
+/* أمثلة استيراد CSS (لو ثبتت من npm أو وضعت داخل src)
 import 'bootstrap/dist/css/bootstrap.min.css'
 import "tempusdominus-bootstrap-4/build/css/tempusdominus-bootstrap-4.min.css";
 // CSS الأساسي
 import "./assets/themekit/dist/css/theme.min.css";
 import "./assets/themekit/node_modules/icon-kit/dist/css/iconkit.min.css";
 import 'bootstrap/dist/js/bootstrap.min.js'
-import $ from "jquery";
+import $ from "jquery";*/
 
+
+// ✅ Bootstrap 5 (CSS فقط)
+import "bootstrap/dist/css/bootstrap.min.css";
+
+// ✅ ThemeKit (بعد Bootstrap عشان يغيّر بعض الاستايل لو لزم)
+import "./assets/themekit/dist/css/theme.min.css";
+import "./assets/themekit/node_modules/icon-kit/dist/css/iconkit.min.css";
+
+// ❌ ما نحتاج jQuery أو bootstrap.js لأن React + Bootstrap 5 يشتغل بدونهم
+
+import "bootstrap/dist/css/bootstrap.min.css";
+import "bootstrap-icons/font/bootstrap-icons.css";
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

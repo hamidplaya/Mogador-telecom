@@ -1,50 +1,41 @@
 // DevisClient.jsx
-import { useCallback, useState } from "react";
-import { useDevis } from "../../../context/DevisContext";
+import { useState, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { Route_DevisDetails } from "../../../router";
+import { useDevis } from "../../../context/DevisContext";
 import { useClientDashboard } from "../../../context/ClientDashboarContext";
 import { useProjects } from "../../../context/ProjectsContext";
+import { Route_DevisDetails } from "../../../router";
 
 export default function DevisClient({ onEditDevis }) {
-    const { devis, loading, pagination, deleteDevis, updateDevisStatus/*, fetchDevis,refreshDevis*/ } = useDevis();
-    const [errorMessage, setErrorMessage] = useState(null);
-    const [addMessage, setAddMessage] = useState(null);
-    const [showModal, setShowModal] = useState(false);
-    const [devisIdToDelete, setDevisIdToDelete] = useState(null);
-    //const [perPage, setPerPage] = useState(10);
+    const { devis, loading, pagination, deleteDevis, updateDevisStatus } = useDevis();
     const { refreshStats } = useClientDashboard();
     const { refreshProjects } = useProjects();
-    const path = Route_DevisDetails;
+    const [errorMessage, setErrorMessage] = useState(null);
+    const [successMessage, setSuccessMessage] = useState(null);
+    const [showModal, setShowModal] = useState(false);
+    const [devisIdToDelete, setDevisIdToDelete] = useState(null);
 
     const handleStatusChange = async (devisId, newStatus) => {
         try {
             const { message, errors: apiErrors } = await updateDevisStatus(devisId, newStatus);
-
-            if (apiErrors) {
-                setErrorMessage(apiErrors);
-            } else {
+            if (apiErrors) setErrorMessage(apiErrors);
+            else {
                 setErrorMessage(null);
-                setAddMessage(message);
-                refreshStats(); // 🔥 تحديث الإحصائيات
-                refreshProjects()
+                setSuccessMessage(message);
+                refreshStats();
+                refreshProjects();
             }
-            //await fetchDevis(pagination.current_page, perPage);
         } catch (error) {
             setErrorMessage(error);
         }
     };
 
-    /*const handlePageChange = useCallback(async (newPage) => {
-        await fetchDevis(newPage, perPage);
-    }, [fetchDevis, perPage]);*/
-
-    const handleedit = (e, devis) => {
+    const handleEdit = (e, d) => {
         e.preventDefault();
-        onEditDevis(devis);
+        onEditDevis(d);
     };
 
-    const handleTrashClick = useCallback((id) => {
+    const openDeleteModal = useCallback((id) => {
         setDevisIdToDelete(id);
         setShowModal(true);
     }, []);
@@ -52,19 +43,18 @@ export default function DevisClient({ onEditDevis }) {
     const confirmDelete = async () => {
         try {
             const { message, errors: apiErrors } = await deleteDevis(devisIdToDelete);
-            if (apiErrors) {
-                setErrorMessage(apiErrors);
-            } else {
+            if (apiErrors) setErrorMessage(apiErrors);
+            else {
                 setErrorMessage(null);
-                setAddMessage(message);
-                refreshStats();           // 🔥 تحديث الإحصائيات
+                setSuccessMessage(message);
+                refreshStats();
                 refreshProjects();
             }
-            setShowModal(false);
-            setDevisIdToDelete(null);
         } catch (error) {
             setErrorMessage(error.response?.data?.message || error);
+        } finally {
             setShowModal(false);
+            setDevisIdToDelete(null);
         }
     };
 
@@ -73,95 +63,64 @@ export default function DevisClient({ onEditDevis }) {
         setDevisIdToDelete(null);
     };
 
+    const renderRows = () => {
+        if (loading) return (
+            <tr><td colSpan="12" className="text-center"><div className="spinner-border text-primary" role="status"></div></td></tr>
+        );
+        if (!pagination.total) return (
+            <tr><td colSpan="12" className="text-center text-muted">Aucun devis trouvé</td></tr>
+        );
+        return devis.map((d) => (
+            <tr key={d.id}>
+                <th>{d.id}</th>
+                <td><Link className="text-primary" to={Route_DevisDetails.replace(":devisId", d.id)}>{d.number}</Link></td>
+                <td>{d.date}</td>
+                <td>{d.project?.name || <span className="text-muted">Aucun projet</span>}</td>
+                <td>{d.project?.client?.name || <span className="text-muted">Aucun client</span>}</td>
+                <td>{d.total_ht}</td>
+                <td>{d.tva_rate}</td>
+                <td>{d.total_ttc - d.total_ht}</td>
+                <td>{d.total_ttc}</td>
+                <td>
+                    <select className="form-control form-control-sm" value={d.status} onChange={(e) => handleStatusChange(d.id, e.target.value)}>
+                        <option value="Sent">Sent</option>
+                        <option value="Approved">Approved</option>
+                        <option value="Rejected">Rejected</option>
+                    </select>
+                </td>
+                <td>
+                    <a onClick={(e) => handleEdit(e, d)} href="#!"><i className="ik ik-edit f-16 mr-15 text-green"></i></a>
+                    <a href="#!" className="ik ik-trash-2 f-16 text-red" onClick={() => openDeleteModal(d.id)}></a>
+                </td>
+            </tr>
+        ));
+    };
+
     return (
         <>
-            {errorMessage && (
-                <div className="alert alert-warning alert-dismissible fade show" role="alert">
-                    {typeof errorMessage === 'string' ? errorMessage : errorMessage?.message || 'Une erreur inconnue est survenue'}
-                    <button type="button" className="btn-close" onClick={() => setErrorMessage(null)}></button>
-                </div>
-            )}
-            {addMessage && <div className="alert alert-success">{addMessage}</div>}
+            {errorMessage && <div className="alert alert-warning alert-dismissible fade show">{typeof errorMessage === "string" ? errorMessage : errorMessage?.message || 'Erreur'}<button type="button" className="btn-close" onClick={() => setErrorMessage(null)}></button></div>}
+            {successMessage && <div className="alert alert-success">{successMessage}</div>}
+
             <div className="table-responsive">
                 <table className="table table-hover">
                     <thead>
                         <tr>
-                            <th>#</th>
-                            <th>Numéro</th>
-                            <th>Date</th>
-                            <th>Nom de projet</th>
-                            <th>Client </th>
-                            <th>Montant Ht</th>
-                            <th>Tva</th>
-                            <th>Montant Tva</th>
-                            <th>Ttc</th>
-                            <th>Status</th>
-                            <th>Action</th>
+                            {["#", "Numéro", "Date", "Nom de projet", "Client", "Montant Ht", "Tva", "Montant Tva", "Ttc", "Status", "Action"].map(h => <th key={h}>{h}</th>)}
                         </tr>
                     </thead>
-                    <tbody>
-                        {loading ? (
-                            <tr>
-                                <td colSpan="12" className="text-center">
-                                    <div className="spinner-border text-primary" role="status">
-                                        <span className="sr-only">Loading...</span>
-                                    </div>
-                                </td>
-                            </tr>
-                        ) : !pagination.total ? (
-                            <tr>
-                                <td colSpan="12" className="text-center text-muted">Aucun devis trouvé</td>
-                            </tr>
-                        ) : (
-                            devis.map((c) => (
-                                <tr key={c.id}>
-                                    <th scope="row">{c.id}</th>
-                                    <td><Link className="text-primary" to={path.replace(":devisId", c.id)}>{c.number}</Link></td>
-                                    <td>{c.date}</td>
-                                    <td>{c.project?.name || <span className="text-muted">Aucun projet</span>}</td>
-                                    <td>{c.project?.client?.name || <span className="text-muted">Aucun client</span>}</td>
-                                    <td>{c.total_ht}</td>
-                                    <td>{c.tva_rate}</td>
-                                    <td>{c.total_ttc - c.total_ht}</td>
-                                    <td>{c.total_ttc}</td>
-                                    <td>
-                                        <select
-                                            className="form-control form-control-sm"
-                                            value={c.status}
-                                            onChange={(e) => handleStatusChange(c.id, e.target.value)}
-                                        >
-                                            <option value="Sent">Sent</option>
-                                            <option value="Approved">Approved</option>
-                                            <option value="Rejected">Rejected</option>
-                                        </select>
-                                    </td>
-                                    <td>
-                                        <a onClick={(e) => handleedit(e, c)} href="#!">
-                                            <i className="ik ik-edit f-16 mr-15 text-green"></i>
-                                        </a>
-                                        <a href="#" className="ik ik-trash-2 f-16 text-red" onClick={() => handleTrashClick(c.id)}></a>
-                                    </td>
-                                </tr>
-                            ))
-                        )}
-                    </tbody>
+                    <tbody>{renderRows()}</tbody>
                 </table>
             </div>
 
-            {/* Modal Confirmation */}
             {showModal && (
-                <div className="modal show d-block" tabIndex="-1" role="dialog">
-                    <div className="modal-dialog modal-dialog-centered" role="document">
+                <div className="modal show d-block" tabIndex="-1">
+                    <div className="modal-dialog modal-dialog-centered">
                         <div className="modal-content">
                             <div className="modal-header">
                                 <h5 className="modal-title">Confirmation</h5>
-                                <button type="button" className="close" onClick={cancelDelete} aria-label="Close">
-                                    <span aria-hidden="true">&times;</span>
-                                </button>
+                                <button type="button" className="close" onClick={cancelDelete}>&times;</button>
                             </div>
-                            <div className="modal-body">
-                                <p>Êtes-vous sûr de vouloir supprimer ce devis ?</p>
-                            </div>
+                            <div className="modal-body"><p>Êtes-vous sûr de vouloir supprimer ce devis ?</p></div>
                             <div className="modal-footer">
                                 <button onClick={confirmDelete} className="btn btn-danger">Oui, Supprimer</button>
                                 <button onClick={cancelDelete} className="btn btn-secondary">Annuler</button>

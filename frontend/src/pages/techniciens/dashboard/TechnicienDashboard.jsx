@@ -1,10 +1,11 @@
 // TechnicienDashboard.jsx
 import { useState } from "react";
 import PageHeader from "../../../layoutes/admin/PageHeader";
-import WidgetTechnicien from "./WidgetTechnicien";
 import { TechnicienDashboardProvider } from "../../../context/TechnicienDashboardContext";
 import { ProjectDashboardProvider } from "../../../context/ProjectDashboarContext";
 import TechnicienDashboardList from "./TechnicienDashboardList";
+import { TechnicienInfo } from "./TechnicienInfo";
+import { TasksProvider } from "../../../context/TasksContext";
 
 export default function TechnicienDashboard() {
     const [technicienData, setTechnicienData] = useState(null);
@@ -12,6 +13,7 @@ export default function TechnicienDashboard() {
     return (
         <TechnicienDashboardProvider>
             <ProjectDashboardProvider>
+                <TasksProvider>
                     <PageHeader
                         title="Technicien Dashboard"
                         desc={
@@ -22,10 +24,11 @@ export default function TechnicienDashboard() {
                         bred="Technicien Dashboard"
                         page="Technicien Dashboard"
                     />
-                    {<WidgetTechnicien />}
+                    <TechnicienInfo TechnicienInfo={technicienData} />
                     <div className="row">
                             {<TechnicienDashboardList onTechnicienLoaded={setTechnicienData} />}
                     </div>
+                </TasksProvider>
             </ProjectDashboardProvider>
         </TechnicienDashboardProvider>
     );

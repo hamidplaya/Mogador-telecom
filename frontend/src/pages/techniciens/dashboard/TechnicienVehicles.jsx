@@ -1,5 +1,9 @@
+import { Link } from "react-router-dom";
+import { Route_Vehicledashboard } from "../../../router";
+
 //TechnicienVehicles.jsx
 export default function TechnicienVehicles({ technician }){
+    const path_Vehicledashboard = Route_Vehicledashboard;
 
     return <>
         {/* Technicien Vehicles Used */}
@@ -42,7 +46,12 @@ export default function TechnicienVehicles({ technician }){
                                                                 <td>{tv.id}</td>
                                                                 <td>{task.task_date}</td>
                                                                 <td>{task.project?.name}</td>
-                                                                <td>{tv.vehicle?.name}</td>
+                                                                <td>
+
+                                                                    <Link to={path_Vehicledashboard.replace(":vehicleId", tv.vehicle?.id)} className="btn btn-link text-primary">
+                                                                        {tv.vehicle?.name}
+                                                                    </Link>
+                                                                </td>
                                                                 <td>{tv.vehicle?.license_plate}</td>
                                                                 <td>{tv.vehicle?.description}</td>
                                                             </tr>

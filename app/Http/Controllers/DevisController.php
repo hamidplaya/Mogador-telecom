@@ -14,8 +14,9 @@ class DevisController extends Controller
      */
     public function index(Request $request)
     {
-        //
-        $query = Devis::with(['project.client']);
+        //$query = Devis::with(['project.client', 'invoices',"purchaseOrders"]);
+        $query = Devis::with(['project.client', 'invoices', 'purchaseOrders'])
+              ->withCount('purchaseOrders');
         // فلترة حسب project_id إذا موجود
         if ($request->has('project_id')) {
             $query->where('project_id', $request->project_id);
@@ -42,9 +43,47 @@ class DevisController extends Controller
                     });
             });
         }
+        // ✅ فلترة اختيارية للمنتهي/non-expiré
+        if ($request->has('expired')) {
+            $today = now()->toDateString();
 
+            if ($request->expired == '1') {
+                // فقط المنتهي
+                $query->whereDate('expiration_date', '<', $today);
+            } elseif ($request->expired == '0') {
+                // فقط غير المنتهي أو بدون تاريخ
+                $query->where(function($q) use ($today) {
+                    $q->whereNull('expiration_date')
+                    ->orWhereDate('expiration_date', '>=', $today);
+                });
+            }
+        }
         // رجّع النتيجة
-        return $query->paginate($request->input('per_page', 10));
+        return $query->orderBy('created_at', 'desc')->paginate($request->input('per_page', 10));
+    }
+    /**
+     * نجيب آخر رقم Devis مع عمل format جديد
+     */
+    public function latestNumber()
+    {
+        // نجيب آخر Devis
+        /*$lastDevis = Devis::orderBy('id', 'desc')->first();
+        if (!$lastDevis) {
+            $number = 1;
+        } else {
+            $lastNumber = (int) preg_replace('/\D/', '', $lastDevis->number);
+            $number = $lastNumber + 1;
+        }
+        $numberStr = 'DEV-' . str_pad($number, 3, '0', STR_PAD_LEFT);
+        return response()->json(['number' => $numberStr]);*/
+        // نجيب أعلى رقم موجود
+        $lastNumber = Devis::selectRaw('MAX(CAST(SUBSTRING(number, 5) AS UNSIGNED)) as max_number')->first()->max_number;
+
+        $number = $lastNumber ? $lastNumber + 1 : 1;
+
+        $numberStr = 'DEV-' . str_pad($number, 3, '0', STR_PAD_LEFT);
+
+        return response()->json(['number' => $numberStr]);
     }
 
     /**
@@ -67,6 +106,7 @@ class DevisController extends Controller
                 'description'  => 'nullable|string',
                 'number'       => 'required|string|unique:devis,number',
                 'date'         => 'required|date',
+                'expiration_date' => 'required|date|after_or_equal:date',
                 'tva_rate'    => 'nullable|numeric|min:0|max:100',
             ]);
 
@@ -94,6 +134,7 @@ class DevisController extends Controller
                 'total_ttc'    => 0,            // مبدئياً
                 'tva_rate'     => $validated['tva_rate'],  // أو نسبة افتراضية
                 'date'         => $validated['date'],
+                'expiration_date' => $validated['expiration_date'],
                 'created_by'   => $validated['created_by'],
             ]);
 
@@ -118,6 +159,7 @@ class DevisController extends Controller
             'description'  => 'nullable|string',
             'number'       => 'required|string|unique:devis,number,' . $devis->id,
             'date'         => 'required|date',
+            'expiration_date' => 'required|date|after_or_equal:date',
             'tva_rate'    => 'nullable|numeric|min:0|max:100',
         ]);
 
@@ -133,6 +175,7 @@ class DevisController extends Controller
         $devis->update([
             'number' => $validated['number'],
             'date'   => $validated['date'],
+            'expiration_date' => $validated['expiration_date'],
             'tva_rate'   => $validated['tva_rate'],
         ]);
 
@@ -203,30 +246,18 @@ class DevisController extends Controller
      */
     public function destroy(Devis $devis)
     {
-        // تحقق من الصلاحيات إذا لزم الأمر
-
-        /* auth()->user()->can('delete', $devis);
-
-        if ( $devis->status === 'Approved' ) {
-            // إذا بغيتي تمنع حذف الـ Approved:
-            return response()->json([
-                'message' => 'Impossible de supprimer un devis approuvé.'
-            ], 403);
-        }
-        // حذف نهائي (force delete)
-        $devis->forceDelete();
-        return response()->json([
-            'message' => 'Devis supprimé définitivement avec succès.',
-        ]);*/
-        // تحقق من الصلاحيات إذا لزم الأمر
-        // auth()->user()->can('delete', $devis);
 
         if ($devis->status === 'Approved') {
             return response()->json([
                 'message' => 'Impossible de supprimer un devis approuvé.'
             ], 403);
         }
-
+         // إذا عندو Factures (Invoices) مرتبطة
+        if ($devis->invoices()->exists()) {
+            return response()->json([
+                'message' => 'Impossible de supprimer ce devis car il est lié à une facture.'
+            ], 403);
+        }
         try {
             // حذف نهائي (force delete)
             $devis->forceDelete();
@@ -239,14 +270,14 @@ class DevisController extends Controller
             if ($e->getCode() === "23000") {
                 return response()->json([
                     'message' => "Impossible de supprimer ce devis car il contient des détails liés."
-                ], 409); // 409 Conflict
+                ], 403); // 409 Conflict
             }
 
             // غير ذلك → رسالة عامة
             return response()->json([
                 'message' => "Erreur lors de la suppression du devis.",
                 'error'   => $e->getMessage()
-            ], 500);
+            ], status: 500);
         }
     }
 }

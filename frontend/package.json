@@ -11,9 +11,12 @@
   },
   "dependencies": {
     "@fontsource/nunito-sans": "^5.2.6",
+    "@headlessui/react": "^2.2.9",
     "@popperjs/core": "^2.11.8",
     "axios": "^1.10.0",
-    "bootstrap": "^5.3.7",
+    "bootstrap": "^5.3.8",
+    "bootstrap-icons": "^1.13.1",
+    "chart.js": "^4.5.0",
     "jquery": "^3.7.1",
     "js-cookie": "^3.0.5",
     "jspdf": "^3.0.1",
@@ -21,8 +24,14 @@
     "lodash": "^4.17.21",
     "n2words": "^1.21.0",
     "react": "^19.1.0",
+    "react-bootstrap": "^2.10.10",
+    "react-chartjs-2": "^5.3.0",
     "react-dom": "^19.1.0",
-    "tempusdominus-bootstrap-4": "^5.39.2"
+    "react-tooltip": "^5.30.0",
+    "recharts": "^3.2.1",
+    "sweetalert2": "^11.26.3",
+    "tempusdominus-bootstrap-4": "^5.39.2",
+    "use-debounce": "^10.0.6"
   },
   "devDependencies": {
     "@eslint/js": "^9.25.0",

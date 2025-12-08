@@ -1,56 +1,40 @@
 // WidgetTechnicien.jsx
-import { useTechnicienDashboard } from "../../../context/TechnicienDashboardContext";
 
-export default function WidgetTechnicien() {
-    const { loading, error, tchStats } = useTechnicienDashboard();
+export default function WidgetTechnicien({widgets,loading}) {
 
     if (loading) return <p>⏳ جاري تحميل الإحصائيات...</p>;
-    if (error) return <p className="text-danger">{error}</p>;
-    if (!tchStats) return <p>لا توجد بيانات متاحة.</p>;
+    if (!widgets) return <p>لا توجد بيانات متاحة.</p>;
 
     return (
-        <div className="row clearfix">
-
-                 {/* ✅ Total Tasks */}
-                <div className="col-lg-3 col-md-6 col-sm-12">
-                    <div className="widget bg-primary text-white">
-                        <div className="widget-body">
-                            <h6>Total Tasks</h6>
-                            <h2>{tchStats.total_tasks}</h2>
-                        </div>
+        <>
+            {/* ---------------- WIDGETS SECTION ---------------- */}
+            <div className="row g-3 mb-3">
+                <div className="col-md-3 col-sm-6">
+                    <div className="card text-center border-0 shadow-sm p-3 bg-light">
+                    <h6 className="text-muted mb-1">📅 مهام اليوم</h6>
+                    <h4 className="fw-bold text-primary">{widgets.todayTasks}</h4>
                     </div>
                 </div>
-
-                {/* ✅ Total Hours */}
-                <div className="col-lg-3 col-md-6 col-sm-12">
-                    <div className="widget bg-success text-white">
-                        <div className="widget-body">
-                            <h6>Total Hours</h6>
-                            <h2>{tchStats.total_hours}</h2>
-                        </div>
+                <div className="col-md-3 col-sm-6">
+                    <div className="card text-center border-0 shadow-sm p-3 bg-light">
+                    <h6 className="text-muted mb-1">🕒 إجمالي الساعات</h6>
+                    <h4 className="fw-bold text-success">{widgets.totalHours.toFixed(1)}</h4>
                     </div>
                 </div>
-
-                {/* ✅ Total Cost */}
-                <div className="col-lg-3 col-md-6 col-sm-12">
-                    <div className="widget bg-warning text-white">
-                        <div className="widget-body">
-                            <h6>Total Cost</h6>
-                            <h2>{tchStats.total_cost} DH</h2>
-                        </div>
+                <div className="col-md-3 col-sm-6">
+                    <div className="card text-center border-0 shadow-sm p-3 bg-light">
+                    <h6 className="text-muted mb-1">💰 التكلفة الإجمالية</h6>
+                    <h4 className="fw-bold text-danger">{widgets.totalCost.toLocaleString()} DH</h4>
                     </div>
                 </div>
-
-                {/* ✅ Vehicles Used */}
-                <div className="col-lg-3 col-md-6 col-sm-12">
-                    <div className="widget bg-danger text-white">
-                        <div className="widget-body">
-                            <h6>Vehicles Used</h6>
-                            <h2>{tchStats.vehicles_used}</h2>
-                        </div>
+                <div className="col-md-3 col-sm-6">
+                    <div className="card text-center border-0 shadow-sm p-3 bg-light">
+                    <h6 className="text-muted mb-1">🚗 عدد المركبات</h6>
+                    <h4 className="fw-bold text-info">{widgets.totalVehicles}</h4>
                     </div>
                 </div>
+            </div>
 
-        </div>
+        </>
     );
 }

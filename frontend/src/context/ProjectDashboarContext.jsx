@@ -1,7 +1,7 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { axiosClient } from "../api/axios";
 import Cookies from "js-cookie";
-import { Route_Api_projectExpense, Route_Api_ProjectStats, Route_Api_projectTask } from "../router";
+import { Route_Api_projectExpense, Route_Api_ProjectStats, Route_Api_projectTask, Route_Api_projectTaskVehicle } from "../router";
 import { useParams } from "react-router-dom";
 
 const ProjectDashboardContext = createContext();
@@ -12,23 +12,71 @@ export const ProjectDashboardProvider = ({ children }) => {
   const [loading, setLoading] = useState(false);
   const [prjStats, setPrjStats] = useState(null);
   const [error, setError] = useState(null);
-
+  const [pagination, setPagination] = useState({
+    current_page: 1,
+    last_page: 1,
+    per_page: 10,
+    total: 0,
+  });
 
   const csrfToken = Cookies.get("XSRF-TOKEN");
   const { projectId } = useParams();
   const pathExpense = Route_Api_projectExpense;
   const pathTask = Route_Api_projectTask;
 
-  const fetchProjectTasks = async () => {
+  /* fetch project task */
+  /*const fetchProjectTasks = async (
+      page = pagination.current_page,
+      perPage = pagination.per_page,
+      search: newSearch = "") => {
     if (!projectId) return; // ⬅️ هنا الشرط
     setLoading(true);
     try {
-      const res = await axiosClient.get(`${pathTask}?project_id=${projectId}`);
-      setProjectTasks(res.data);
+        let url = `${pathTask}?project_id=${projectId}&page=${page}&per_page=${perPage}`;
+        if (newSearch) url += `&search=${encodeURIComponent(newSearch)}`;
+        //const res = await axiosClient.get(`${pathTask}?project_id=${projectId}`);
+        const res = await axiosClient.get(url);
+        setProjectTasks(res.data);
+        setPagination({
+          current_page: res.data.current_page,
+          last_page: res.data.last_page,
+          per_page: res.data.per_page,
+          total: res.data.total,
+        });
     } finally {
       setLoading(false);
     }
-  };
+  };*/
+  const fetchProjectTasks = useCallback(
+      async ({
+        page = pagination.current_page,
+        perPage = pagination.per_page,
+        search: newSearch = "",
+      } = {}) => {
+         if (!projectId) return;
+        setLoading(true);
+        try {
+          let url = `${pathTask}?project_id=${projectId}&page=${page}&per_page=${perPage}`;
+          if (newSearch) url += `&search=${encodeURIComponent(newSearch)}`;
+          const res = await axiosClient.get(url);
+          setProjectTasks(res.data.data);
+          setPagination({
+            current_page: res.data.current_page,
+            last_page: res.data.last_page,
+            per_page: res.data.per_page,
+            total: res.data.total,
+          });
+        } catch (error) {
+          console.error("Erreur lors du chargement des taches:", error);
+        } finally {
+          setLoading(false);
+        }
+      },
+      [/*projectId,*/ pagination.current_page, pagination.per_page]
+    );
+
+
+  //
   const fetchProjectExpenses = async () => {
     if (!projectId) return; // ⬅️ هنا الشرط
     setLoading(true);
@@ -66,7 +114,7 @@ export const ProjectDashboardProvider = ({ children }) => {
         },
         withCredentials: true,
       });
-      await fetchProjectTasks();
+      //await fetchProjectTasks();
       return { message: res.data.message, errors: null };
     } catch (error) {
       if (error.response?.status === 422) {
@@ -104,7 +152,7 @@ export const ProjectDashboardProvider = ({ children }) => {
           "X-XSRF-TOKEN": csrfToken,
         },
       });
-      await fetchProjectTasks();
+      //await fetchProjectTasks();
       return { message: res.data.message, errors: null };
     } catch (error) {
       if (error.response?.status === 422) {
@@ -143,7 +191,7 @@ export const ProjectDashboardProvider = ({ children }) => {
           "X-XSRF-TOKEN": csrfToken,
         },
       });
-      await fetchProjectTasks();
+      //await fetchProjectTasks();
       return { message: res.data.message, errors: null };
     } catch (error) {
       return { errors: error.response.data.errors };
@@ -172,8 +220,9 @@ export const ProjectDashboardProvider = ({ children }) => {
     }
   };
 
+
   useEffect(() => {
-    fetchProjectTasks();
+    //fetchProjectTasks();
     fetchProjectExpenses();
     getStats();
   }, []);
@@ -181,8 +230,10 @@ export const ProjectDashboardProvider = ({ children }) => {
   return (
     <ProjectDashboardContext.Provider
       value={{
+        pagination,
         projectTasks,
         projectExpenses,
+        fetchProjectTasks,
         addProjectTask,
         addProjectExpense,
         updateProjectTasks,

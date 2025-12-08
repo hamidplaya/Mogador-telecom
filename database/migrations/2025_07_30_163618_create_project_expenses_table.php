@@ -16,11 +16,27 @@ return new class extends Migration
             $table->id();
 
             // المشروع (ممنوع يتحذف إذا عندو مصاريف)
-            $table->foreignId('project_id')
-                ->constrained('projects')
+            $table->unsignedBigInteger('project_id');
+            $table->foreign('project_id', 'fk_project_expenses_project')
+                ->references('id')
+                ->on('projects')
                 ->restrictOnDelete()
-                ->cascadeOnUpdate()
-                ->name('fk_project_expenses_project');
+                ->cascadeOnUpdate();
+
+             // السلفة المرتبطة
+            $table->unsignedBigInteger('advance_id')->nullable();
+            $table->foreign('advance_id', 'fk_project_expenses_advance')
+                ->references('id')
+                ->on('advances')
+                ->restrictOnDelete()
+                ->cascadeOnUpdate();
+
+            $table->unsignedBigInteger('fuel_voucher_id')->nullable();
+            $table->foreign('fuel_voucher_id', 'fk_project_expenses_fuel_voucher')
+                ->references('id')
+                ->on('fuel_vouchers')
+                ->restrictOnDelete()
+                ->cascadeOnUpdate();
 
             $table->enum('type', ['Service', 'Equipment', 'Material','Transport', 'Other'])->index();
             $table->string('title', 50)->nullable()->index();

@@ -1,182 +1,123 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useContext, useState, useCallback } from "react";
 import { axiosClient } from "../api/axios";
 import Cookies from 'js-cookie';
+import { Route_Api_Techniciens } from "../router";
 
 const TechnicienContext = createContext();
 
 export const TechnicienProvider = ({ children }) => {
   const [techniciens, setTechniciens] = useState([]);
-  const [pagination, setPagination] = useState({
-    current_page: 1,
-    last_page: 1,
-    per_page: 10,
-    total: 0,
-  });
-  const [trashedtechniciens, setTrashedtechniciens] = useState([]);
   const [loading, setLoading] = useState(false);
-  const csrfToken = Cookies.get('XSRF-TOKEN');
-  // جلب كل العملاء
-  const fetchTechniciens = async (page = 1, perPage = 10) => {
-        setLoading(true);
-        try {
-            const res = await axiosClient.get(`/api/technicians?page=${page}&per_page=${perPage}`);
-            setTechniciens(res.data.data);
-            setPagination({
-                current_page: res.data.current_page,
-                last_page: res.data.last_page,
-                per_page: res.data.per_page,
-                total: res.data.total,
+
+
+  /* ---------------- 🛡️ Utility ---------------- */
+      const csrfToken = Cookies.get("XSRF-TOKEN");
+
+      const withCsrf = useCallback(async (callback) => {
+      await axiosClient.get("/sanctum/csrf-cookie", { withCredentials: true });
+      return callback();
+      }, []);
+
+   /* ---------------- fetch Devis ---------------- */
+    const fetchTechniciens = useCallback(
+            async ({
+                search: newSearch = "",
+            } = {}) => {
+            setLoading(true);
+            try {
+                let url = `${Route_Api_Techniciens}`;
+                if (newSearch) url += `?search=${encodeURIComponent(newSearch)}`;
+                const res = await axiosClient.get(url);
+                setTechniciens(res.data);
+
+            } catch (error) {
+                console.error("Erreur lors du chargement des techniciEns:", error);
+            } finally {
+                setLoading(false);
+            }
+            },
+            []
+        );
+
+    /* ---------------- 🔍 SEARCH ---------------- */
+    const searchTechniciens = useCallback(
+        (term) => fetchTechniciens({ search: term}),
+        [fetchTechniciens]
+    );
+
+  /* ---------------- ❌ DELETE ---------------- */
+      const deleteTechnicien = useCallback(
+          async (id) => {
+          try {
+          return await withCsrf(async () => {
+              const res = await axiosClient.delete(`${Route_Api_Techniciens}/${id}`, {
+              headers: {
+                  Accept: "application/json",
+                  "X-XSRF-TOKEN": csrfToken,
+              },
+              });
+              return { message: res.data.message, error: null };
+          });
+          } catch (err) {
+          const message =
+              err.response?.data?.message ||
+              "Erreur inconnue lors de la suppression.";
+              return { message, error: true };
+          } finally {
+          setLoading(false);
+          }
+      },
+      [withCsrf, csrfToken]
+      );
+  /* ---------------- ➕ ADD ---------------- */
+      const addTechnicien = useCallback(
+      async (data) => {
+          try {
+          return await withCsrf(async () => {
+              const res = await axiosClient.post(Route_Api_Techniciens, data, {
+              headers: {
+                  Accept: "application/json",
+                  "X-XSRF-TOKEN": csrfToken,
+              },
+              withCredentials: true,
+              });
+              return { message: res.data.message, errors: null };
+          });
+          } catch (error) {
+          if (error.response?.status === 422)
+              return { errors: error.response.data.errors };
+          throw error;
+          }
+      },
+      [withCsrf, csrfToken]
+      );
+
+
+  /* ---------------- ✏️ UPDATE ---------------- */
+    const updateTechnicien = useCallback(
+        async (id, data) => {
+            try {
+            return await withCsrf(async () => {
+                const res = await axiosClient.put(
+                `${Route_Api_Techniciens}/${id}`,
+                data,
+                {
+                    headers: {
+                    Accept: "application/json",
+                    "X-XSRF-TOKEN": csrfToken,
+                    },
+                }
+                );
+                return { message: res.data.message, errors: null };
             });
-        } catch (error) {
-            return { errors: error };
-        } finally {
-            setLoading(false);
-        }
-  };
-  // حذف Technicien (Soft Delete)
-  const deleteTechnicien = async (id) => {
-    setLoading(true);
-    try {
-      await axiosClient.get("/sanctum/csrf-cookie");
-      const res = await axiosClient.delete(`/api/technicians/${id}`, {
-        headers: {
-          Accept: "application/json",
-          "X-XSRF-TOKEN": csrfToken,
+            } catch (error) {
+            if (error.response?.status === 422)
+                return { errors: error.response.data.errors };
+            throw error;
+            }
         },
-      });
-      await fetchTechniciens();
-      return { message: res.data.message, errors: null };
-    } catch (error) {
-      return { errors: error.response.data.errors };
-    }
-    finally {
-      setLoading(false);
-    }
-  };
-  // جلب  Techniciens
-  const searchTechniciens = async (term, page = 1, perPage = 10) => {
-    setLoading(true);
-    try {
-        const res = await axiosClient.get(`/api/technicians?search=${encodeURIComponent(term)}&page=${page}&per_page=${perPage}`);
-        setTechniciens(res.data.data);
-        setPagination({
-            current_page: res.data.current_page,
-            last_page: res.data.last_page,
-            per_page: res.data.per_page,
-            total: res.data.total,
-        });
-    } catch (error) {
-        return { errors: error };
-    } finally {
-        setLoading(false);
-    }
-  };
-  // إضافة Technicien
-  const addTechnicien= async (data) => {
-        setLoading(true); // شغّل التحميل
-        try {
-            // Get CSRF Token
-            await axiosClient.get("/sanctum/csrf-cookie",{});
-            // ثم أرسل طلب الإضافة
-           const res = await axiosClient.post("/api/technicians", data, {
-                    headers: {
-                        'Accept': 'application/json',
-                        'X-XSRF-TOKEN':csrfToken,
-                    }
-            });
-            fetchTechniciens();
-            return { message: res.data.message,  data: res.data, errors: null };
-        } catch (error) {
-            if (error.response && error.response.status === 422) {
-                // أخطاء التحقق
-                return { data: null, errors: error.response.data.errors };
-            } else {
-                // أي خطأ آخر
-                throw error;
-            }
-        } finally {
-            setLoading(false); // أوقف التحميل
-        }
-  };
-  // تعديل Techniciens
-  const updateTechnicien = async (id, data) => {
-        try {
-            // Get CSRF Token
-            await axiosClient.get("/sanctum/csrf-cookie",{});
-            const res = await axiosClient.put(`/api/technicians/${id}`, data, {
-                    headers: {
-                        'Accept': 'application/json',
-                        'X-XSRF-TOKEN':csrfToken,
-                    }});
-            fetchTechniciens();
-            return { message: res.data.message, data: res.data, errors: null };
-        } catch (error) {
-            if (error.response && error.response.status === 422) {
-                // أخطاء التحقق
-                return { data: null, errors: error.response.data.errors };
-            } else {
-                // أي خطأ آخر
-                throw error;
-            }
-        } finally {
-            setLoading(false); // ✅ أوقف التحميل
-        }
-  };
-   // جلب Technicien المحذوفين
-    const fetchTrashedTechniciens = async () => {
-        setLoading(true);
-        try {
-            const res = await axiosClient.get("/api/technicians/trashed");
-            setTrashedtechniciens(res.data);
-        } catch (error) {
-            return { errors: error };
-        } finally {
-            setLoading(false);
-        }
-    };
-  // استرجاع Technicien محذوف (لو عندك SoftDeletes)
-  const restoreTechnicien = async (id) => {
-        try {
-            await axiosClient.get("/sanctum/csrf-cookie", {});
-            const res = await axiosClient.post(`/api/technicians/${id}/restore`, {}, {
-            headers: {
-                'Accept': 'application/json',
-                'X-XSRF-TOKEN':csrfToken,
-            }});
-            fetchTechniciens();
-            fetchTrashedTechniciens();
-
-            return { message: res.data.message, errors: null };
-        } catch (error) {
-            return {
-                message: null,
-                errors: error.response?.data?.message || "حدث خطأ غير متوقع"
-            };
-        }
-  };
-  // حذف Technicien نهائيًا
-  const forceDeleteTechnicien = async (id) => {
-    try {
-        await axiosClient.get("/sanctum/csrf-cookie");
-
-        const res = await axiosClient.delete(`/api/technicians/${id}/force`, {
-        headers: {
-            'Accept': 'application/json',
-            'X-XSRF-TOKEN': csrfToken,
-        }});
-        fetchTrashedTechniciens(); // يعيد تحميل القائمة المحذوفة
-        return { message: res.data.message, errors: null };
-    } catch (error) {
-        return {
-            message: null,
-            errors: error.response?.data?.message || "حدث خطأ غير متوقع"
-        };
-    }
-    };
-  // تحميل technicians عند التشغيل
-  useEffect(() => {
-    fetchTechniciens();
-  }, []);
+        [withCsrf, csrfToken]
+    );
 
   return (
     <TechnicienContext.Provider
@@ -187,12 +128,7 @@ export const TechnicienProvider = ({ children }) => {
         addTechnicien,
         updateTechnicien,
         deleteTechnicien,
-        restoreTechnicien,
-        fetchTrashedTechniciens,
         searchTechniciens,
-        trashedtechniciens,
-        forceDeleteTechnicien,
-        pagination,
       }}
     >
       {children}

@@ -15,22 +15,63 @@ class ProjectTaskController extends Controller
      */
     public function index(Request $request)
     {
-        //
-        // جلب project_id من الطلب
+
         $projectId = $request->get('project_id');
+        $search = $request->get('search');
+        $perPage = $request->get('per_page', 10); // الافتراضي = 10
 
-        // جلب المشروع مع التحقق من وجوده
-        $project = Project::findOrFail($projectId);
+        // ✅ قاعدة الاستعلام الأساسية
+        $query = ProjectTask::with(['project.client','technician', 'taskVehicles.vehicle']);
 
-        // جلب المهام الخاصة بالمشروع مع بيانات الفني المرتبط بكل مهمة
-        $Tasks = ProjectTask::with('technician', 'taskVehicles.vehicle')->where('project_id', $projectId)->get();
+        // ✅ إذا تم تمرير project_id → جلب مهام المشروع المحدد فقط
+        if ($projectId) {
+            $project = Project::find($projectId);
 
-        ProjectCostService::updateProjectCosts($projectId);
+            if (!$project) {
+                return response()->json([
+                    'message' => "Projet non trouvé.",
+                ], 404);
+            }
 
-        return response()->json([
-            'project' => $project,
-            'Tasks' => $Tasks,
-        ]);
+            $query = $query->where('project_id', $projectId);
+            // تحديث تكاليف المشروع
+            ProjectCostService::updateProjectCosts($projectId);
+
+        }
+
+        // ✅ البحث العام (description, project, client, technician, véhicule)
+        if ($search) {
+            $query->where(function ($q) use ($search) {
+                $q->where('description', 'like', "%{$search}%")
+                ->orWhereHas('project', function ($p) use ($search) {
+                    $p->where('name', 'like', "%{$search}%")
+                        ->orWhereHas('client', function ($c) use ($search) {
+                            $c->where('name', 'like', "%{$search}%");
+                        });
+                })
+                ->orWhereHas('technician', function ($t) use ($search) {
+                    $t->where('name', 'like', "%{$search}%");
+                })
+                ->orWhereHas('taskVehicles.vehicle', function ($v) use ($search) {
+                    $v->where('name', 'like', "%{$search}%");
+                });
+            });
+        }
+
+        // ✅ ترتيب من الأحدث إلى الأقدم
+        $query->orderBy('created_at', 'desc');
+
+        // ✅ تنفيذ الاستعلام مع pagination
+        $tasks = $query->paginate($perPage);
+        // ✅ إذا لم توجد أي مصاريف
+        if ($tasks->total() === 0 && isset($project)) {
+            $tasks->setCollection(collect([
+                ['project' => $project]
+            ]));
+        }
+
+        return response()->json($tasks);
+
     }
 
     /**
@@ -161,20 +202,45 @@ class ProjectTaskController extends Controller
             'message' => 'Project Task mis à jour avec succès!',
         ]);
     }
+     /**
+     * Force delete Project Task Vehicle.
+     */
+    public function deleteProjectTaskVehicle(ProjectTaskVehicle $projectTaskVehicle)
+    {
+        //
+        $projectTaskVehicle->forceDelete();
 
+        return response()->json([
+            'message' => 'Project Task Vehicle permanently deleted.'
+        ]);
+    }
     /**
      * Remove the specified resource from storage.
      */
     public function destroy(ProjectTask $projectTask)
     {
-        //
-        $projectId = $projectTask->project_id;
-        $projectTask->forceDelete();
 
-        ProjectCostService::updateProjectCosts($projectId);
+        try {
+            $projectId = $projectTask->project_id;
+            $projectTask->forceDelete();
 
-        return response()->json([
-            'message' => 'Task deleted successfully.',
-        ]);
+            ProjectCostService::updateProjectCosts($projectId);
+
+            return response()->json([
+                'message' => 'Task deleted successfully.',
+            ]);
+        } catch (\Illuminate\Database\QueryException $e) {
+            if ($e->getCode() === "23000") {
+                // خطأ FK → عندو devis أو مصاريف مرتبطة
+                return response()->json([
+                    'errors' => "Impossible de supprimer cette tache car il contient des lignes liées."
+                ], 403); // Conflict
+            }
+
+            return response()->json([
+                'errors' => "Erreur lors de la suppression du tache.",
+                'error'   => $e->getMessage()
+            ], 500);
+        }
     }
 }

@@ -1,397 +1,657 @@
-import { useCallback, useEffect, useState } from "react";
-import { exportTablePdf } from "../../api/pdfExporter";
-import { debounce } from 'lodash';
-import { Route_Clientdashboard, Route_Devis, Route_DevisDetails, Route_Projectdashboard } from "../../router";
+//ProjectsList.jsx
+import { useCallback, useEffect, useState, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useProjects } from "../../context/ProjectsContext";
-import ProjectsAdd from "./ProjectsAdd";
 import DevisForm from "./DevisForm";
+import AlertMessage from "../alerts/AlertMessage";
+import {
+  Route_Clientdashboard,
+  Route_Devis,
+  Route_DevisDetails,
+  Route_Projectdashboard
+} from "../../router";
+import { exportInvoicesPdf } from "../../print/exportInvoicePdf";
+import ProjectsWidgets from "./ProjectsWidgets";
+import { Tooltip } from "react-tooltip";
+import SelectedClientModal from "./SelectedClientModal";
+import ProjectAddModal from "./ProjectAddModal";
 
-export default function ProjectsList(){
+export default function ProjectsList() {
+  const { projects, deleteProjects, fetchProjects, pagination, loading, updateProjectStatus } = useProjects();
 
-    const { projects, deleteProjects, searchProjects, fetchProjects, pagination, loading,updateProjectStatus } = useProjects();
-    const [perPage, setPerPage] = useState(10);
-    const [mode, setMode] = useState('add'); // 'add' or 'edit'
-    const [projectToEditId, setProjectToEditId] = useState(null);
-    const [showModal, setShowModal] = useState(false);
-    const [projectsIdToDelete, setProjectsIdToDelete] = useState(null);
-    const [errorMessage, setErrorMessage] = useState(null);
-    const [addMessage, setAddMessage] = useState(null);
-    const path = Route_DevisDetails;
-    const path_Devis = Route_Devis;
-    const path_Projectdashboard = Route_Projectdashboard;
-    const path_Clientdashboard = Route_Clientdashboard;
-    const [showDevisModal, setShowDevisModal] = useState(false);
-    const [currentProject, setCurrentProject] = useState(null);
+  const [perPage, setPerPage] = useState(10);
+  const [mode, setMode] = useState('add');
+  const [projectToEditId, setProjectToEditId] = useState(null);
+  const [showModal, setShowModal] = useState(false);
+  const [projectsIdToDelete, setProjectsIdToDelete] = useState(null);
+  const [errorMessage, setErrorMessage] = useState(null);
+  const [addMessage, setAddMessage] = useState(null);
+  const [showDevisModal, setShowDevisModal] = useState(false);
+  const [currentProject, setCurrentProject] = useState(null);
+  const [search, setSearch] = useState("");
 
-    const handleOpenDevisModal = (project) => {
-        setCurrentProject(project);
-        setShowDevisModal(true);
+
+  const [showSelectClientModal, setShowSelectClientModal] = useState(false);
+  const [selectedClient, setSelectedClient] = useState(null);
+  const [showProjectModal, setshowProjectModal] = useState(false);
+
+  const path_DevisDetails = Route_DevisDetails;
+  //const path_Devis = Route_Devis;
+  const path_Projectdashboard = Route_Projectdashboard;
+  const path_Clientdashboard = Route_Clientdashboard;
+
+
+
+    /** -------------------- 🔎 Search Debounce -------------------- */
+  useEffect(() => {
+    const controller = new AbortController();
+    const delayDebounce = setTimeout(() => {
+        fetchProjects({ page: 1, search, signal: controller.signal });
+    }, 400);
+
+    return () => {
+        clearTimeout(delayDebounce);
+        controller.abort();
     };
+  }, [search]);
+   /** -------------------- 🧮 Totals -------------------- */
+    const totals = useMemo(() => {
+    const totalCost = projects.reduce(
+        (sum, p) => sum + parseFloat(p.total_cost || 0),
+        0
+    );
+    const totalExpenses = projects.reduce(
+        (sum, p) => sum + parseFloat(p.total_expenses || 0),
+        0
+    );
+    const totalProfit = totalCost - totalExpenses;
 
-    const handleCloseDevisModal = () => {
-        setShowDevisModal(false);
-        setCurrentProject(null);
-    };
-    /* update Status */
-    const handleStatusChange = async (projectId, newStatus) => {
-        try {
-            const { message, errors: apiErrors } = await updateProjectStatus(projectId, newStatus);
-            if (apiErrors) {
-                setErrorMessage(apiErrors);
-            } else {
-                setErrorMessage(null);
-                setAddMessage(message);
-            }
-            await fetchProjects(pagination.current_page, perPage);
-        } catch (error) {
-            //setErrorMessage(error);
-            setErrorMessage(error.response?.data?.message || error.message || 'Une erreur est survenue');
+    // 🧮 Group by Client
+    const totalsByClient = Object.values(
+        projects.reduce((acc, p) => {
+        const clientName = p.client?.name || "Inconnu";
+        if (!acc[clientName]) {
+            acc[clientName] = { name: clientName, total: 0, count: 0 };
         }
-    };
-    /* pagination page change */
-    const handlePageChange = useCallback(async (newPage) => {
-        setMode('add');
-        await fetchProjects(newPage, perPage);
-    }, [fetchProjects, perPage]);
+        acc[clientName].total += parseFloat(p.total_cost || 0);
+        acc[clientName].count += 1;
+        return acc;
+        }, {})
+    ).sort((a, b) => b.total - a.total);
 
-    // افعل نفس الشيء مع باقي الدوال التي تعتمد على props أو state
-    const handlePerPageChange = useCallback(async (e) => {
-        const value = parseInt(e.target.value, 10);
-        setMode('add');
-        setPerPage(value);
-        await fetchProjects(1, value);
-    }, [fetchProjects]);
-    /* trash click */
-    const handleTrashClick = useCallback((id) => {
-        setMode('add');
-        setProjectsIdToDelete(id);
-        setShowModal(true);
+    // 🧮 Group by Status
+    const totalsByStatus = Object.values(
+        projects.reduce((acc, p) => {
+        const status = p.status || "Inconnu";
+        if (!acc[status]) {
+            acc[status] = { name: status, total: 0, count: 0 };
+        }
+        acc[status].total += parseFloat(p.total_cost || 0);
+        acc[status].count += 1;
+        return acc;
+        }, {})
+    ).sort((a, b) => b.count - a.count);
+
+    // 🧮 Top by Devis (nombre de devis par projet)
+    const totalsByDevis = projects
+        .map((p) => ({
+        name: p.devis[0]?.number,
+        total: parseFloat(p.total_cost || 0),
+        count: p.devis?.length || 0,
+        }))
+        .filter((x) => x.count > 0)
+        .sort((a, b) => b.count - a.count);
+
+    return {
+        totalCost,
+        totalExpenses,
+        totalProfit,
+        totalsByClient,
+        totalsByStatus,
+        totalsByDevis,
+    };
+    }, [projects]);
+
+   /** -------------------- 💳 open Project Add Modal -------------------- */
+    const openProjectAddModal = useCallback((client) => {
+    setSelectedClient(client);
+    setshowProjectModal(true);
     }, []);
-    /* confirm delete */
-    const confirmDelete = async () => {
-        try {
-            const { message, errors: apiErrors } = await deleteProjects(projectsIdToDelete);
-            if (apiErrors) {
-                setErrorMessage(apiErrors);
-            } else {
-                setErrorMessage(null);
-                setAddMessage(message);
-            }
-            setShowModal(false);
-            setProjectsIdToDelete(null);
-        } catch (error) {
-            if (error.response?.status === 403) {
-                setErrorMessage(error.response.data.message); // تخزين الرسالة
-            } else {
-                setErrorMessage( error );
-            }
-            setShowModal(false);
-        }
-    };
-    /* cancel Delete */
-    const cancelDelete = () => {
-        setShowModal(false);
-        setProjectsIdToDelete(null);
-    };
 
-    const handleedit = (e, project) => {
-        e.preventDefault();
-        setProjectToEditId(project.id);
-        setMode('edit');
-    };
-    /* handle Search Change :*/
-    const handleSearchChange = (e) => {
-        setMode('add');
-        searchChange(e.target.value.trim());
-    };
-    /* search Change */
-    const searchChange = useCallback(
-        debounce(async (term) => {
-            if (term.length > 2) {
-                await searchProjects(term, 1, perPage);
-            } else if (term.length === 0) {
-                await fetchProjects(1, perPage);
-            }
-        }, 300),
-        [searchProjects, fetchProjects, perPage]
+    /** -------------------- 🧾 Select Client -------------------- */
+    const handleSelectClient = useCallback((invoice) => {
+    setShowSelectClientModal(false);
+    openProjectAddModal(invoice);
+    }, [openProjectAddModal]);
+
+  const closeProjectAddModal = useCallback(() => {
+    setSelectedClient(null);
+    setEditingProject(null);
+    setIsEditing(false);
+    setshowProjectModal(false);
+  }, []);
+
+  /** ---------------- Edit Project ---------------- */
+    const [editingProject, setEditingProject] = useState(null);
+    const [isEditing, setIsEditing] = useState(false);
+
+    const handleEditClick = useCallback((project) => {
+        setEditingProject(project);
+        //setSelectedInvoice(payment.invoice || null);
+        setIsEditing(true);
+        openProjectAddModal(project.client || null);
+    }, []);
+
+  /* === Modal handlers === */
+  const handleCloseDevisModal = useCallback(() => {
+    setShowDevisModal(false);
+    setCurrentProject(null);
+  }, []);
+
+  /* === Update status === */
+  const handleStatusChange = useCallback(async (projectId, newStatus) => {
+    try {
+      const { message, errors: apiErrors } = await updateProjectStatus(projectId, newStatus);
+      if (apiErrors) setErrorMessage(apiErrors);
+      else {
+        setErrorMessage(null);
+        setAddMessage(message);
+        fetchProjects(pagination.current_page, perPage);
+      }
+      //await fetchProjects(pagination.current_page, perPage);
+    } catch (error) {
+      setErrorMessage(error.response?.data?.message || error.message || 'Une erreur est survenue');
+    }
+  }, [updateProjectStatus, fetchProjects, pagination.current_page, perPage]);
+
+  /** -------------------- handle Page Change -------------------- */
+   const handlePageChange = useCallback(
+        (newPage) => {
+        if (newPage >= 1 && newPage <= pagination.last_page) {
+            fetchProjects({ page: newPage, search });
+        }
+        },
+        [pagination.last_page, search]
     );
 
-    // imprimer :
-    const handleDownloadPdf = () => {
-        const columns = ["#", "Numéro", "Date", "Montant Total", "Status"];
-        const rows = projects.map(t => [
-            t.id,
-            t.number,
-            t.date,
-            t.total_amount,
-            t.status,
-        ]);
 
-        exportTablePdf("Liste des Projects", columns, rows);
-    };
-    // اجعل الرسالة تختفي بعد 1 دقيقة
-    useEffect(() => {
-        if (addMessage) {
-            const timer = setTimeout(() => setAddMessage(null), 5000);
-            return () => clearTimeout(timer);
-        }
-    }, [addMessage]);
-    // إخفاء الرسالة بعد 3 ثواني تلقائيًا
-    useEffect(() => {
-        if (errorMessage) {
-            const timer = setTimeout(() => {
-                setErrorMessage(null);
-            }, 5000);
-            return () => clearTimeout(timer); // تنظيف التايمر لو تغير errorMessage قبل الوقت
-        }
-    }, [errorMessage]);
-    return <>
+  /* === Delete handlers === */
+  const handleTrashClick = useCallback((id) => {
+    setMode('add');
+    setProjectsIdToDelete(id);
+    setShowModal(true);
+  }, []);
 
-            <ProjectsAdd
-                mode={mode}
-                setMode={setMode}
-                projectToEdit={mode === 'edit' ? projects.find(p => p.id === projectToEditId) : null}
-            />
+  const confirmDelete = useCallback(async () => {
+    try {
+      const { message, errors: apiErrors } = await deleteProjects(projectsIdToDelete);
+      if (apiErrors) setErrorMessage(apiErrors);
+      else {
+        setErrorMessage(null);
+        setAddMessage(message);
+        fetchProjects();
+      }
+      setShowModal(false);
+      setProjectsIdToDelete(null);
+    } catch (error) {
+      setErrorMessage(error.response?.data?.message || error.message);
+      setShowModal(false);
+    }
+  }, [deleteProjects, projectsIdToDelete]);
 
-            <div className="card">
-                <div className="card-header d-block">
-                    <div className="col-sm-12"><h3>Listes des Projects</h3></div>
-                    <div className="col-sm-3 float-right">
-                        <input onChange={handleSearchChange} className="form-control" placeholder="search..." />
-                    </div>
-                    <div className="col-md-6 float-left"><br/>
-                        <div className="form-group row">
-                            <label className="col-md-2 col-form-label" htmlFor="exampleSelectGender">Show</label>
-                            <div className="col-md-2">
-                                <select disabled={pagination.total === 0 } className="form-control" id="exampleSelectGender" value={perPage} onChange={handlePerPageChange}>
-                                    <option value={10}>10</option>
-                                    <option value={25}>25</option>
-                                    <option value={50}>50</option>
-                                    <option value={100}>100</option>
-                                </select>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div className="card-body p-0 table-border-style">
-                        {errorMessage && (
-                            <div className="alert alert-warning alert-dismissible fade show" role="alert">
-                                {typeof errorMessage === 'string'
-                                    ? errorMessage
-                                    : errorMessage?.message || 'Une erreur inconnue est survenue'}
-                                <button type="button" className="btn-close" onClick={() => setErrorMessage(null)}></button>
-                            </div>
-                        )}
-                        {addMessage && <div className="alert alert-success">{addMessage}</div>}
-                        <div className="table-responsive">
-                            <table className="table table-hover">
-                                <thead>
-                                    <tr>
-                                        <th>#</th>
-                                        <th>Nom</th>
-                                        <th>Client </th>
-                                        <th>Description</th>
-                                        <th>Status</th>
-                                        <th>Coût Total</th>
-                                        <th>Dépenses</th>
-                                        <th>Bénéfice</th>
-                                        <th>Date Début</th>
-                                        <th>Date Fin</th>
-                                        <th>Devis</th>
-                                        <th>Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {loading ? (
-                                        <tr>
-                                        <td colSpan="7" className="text-center">
-                                            <div className="spinner-border text-primary" role="status">
-                                            <span className="sr-only">Loading...</span>
-                                            </div>
-                                        </td>
-                                        </tr>
-                                    ) : (
-                                    projects.map((c) => (
-                                        <tr key={c.id}>
+  const cancelDelete = useCallback(() => {
+    setShowModal(false);
+    setProjectsIdToDelete(null);
+  }, []);
 
-                                            <th scope="row">
-                                                {c.id}
-                                            </th>
-                                            <td>
-                                                <Link to={path_Projectdashboard.replace(":projectId", c.id)} className="btn btn-link text-primary">
-                                                    {c.name}
-                                                </Link>
-                                            </td>
-                                            <td>
-                                                <span className="btn btn-link p-0 text-green">
-                                                    {/*c.client.name*/}
+  /* === Edit project ===
+  const handleEdit = useCallback((e, project) => {
+    e.preventDefault();
+    setProjectToEditId(project.id);
+    setMode('edit');
+  }, []);*/
 
-                                                    {c.client?.name ? (
-                                                        <Link to={path_Clientdashboard.replace(":clientId", c.client.id)} className="btn btn-link text-green">
-                                                            {c.client?.name}
-                                                        </Link>
-                                                    ) : (
-                                                        <span className="text-muted">Aucun client</span>
-                                                    )}
-                                                </span>
-                                            </td>
-                                            <td>{c.description}</td>
-                                            <td>
-                                                <select
-                                                    className="form-control form-control-sm"
-                                                    value={c.status}
-                                                    onChange={(e) => handleStatusChange(c.id, e.target.value)}
-                                                >
-                                                    <option value="Draft">Draft</option>
-                                                    <option value="In Progress">In Progress</option>
-                                                    <option value="Completed">Completed</option>
-                                                    <option value="Canceled">Canceled</option>
-                                                </select>
-                                            </td>
-                                            <td>{c.total_cost}</td>
-                                            <td>{c.total_expenses}</td>
-                                            <td>{c.profit}</td>
-                                            <td>{c.start_date}</td>
-                                            <td>{c.end_date}</td>
-                                            <td>
-                                                {/* عرض أول Devis فقط */}
-                                                {c.devis && c.devis.length > 0 ? (
-                                                    <>
-                                                        <div>
-                                                            <Link to={path.replace(":devisId", c.devis[0].id)} className="text-primary">
-                                                            #{c.devis[0].number} - {c.devis[0].status}
-                                                            </Link>
-                                                        </div>
+  /* === Export PDF ===  */
+  /** -------------------- 📄 Export PDF -------------------- */
+    const [pdfOrientation, setPdfOrientation] = useState("portrait");
 
-                                                        <div className="mt-2 float-left">
-                                                            <Link
-                                                                to={`${path_Devis}?project_id=${c.id}`}
-                                                                className="ik ik-eye mr-5 text-red"
-                                                                title="Voir tous les Devis"
-                                                            >
+    const handleDownloadPdf = useCallback(() => {
+      const columns = [
+              "#",
+              "Nom",
+              "Client",
+              "Description",
+              "Coût Total",
+              "Dépenses",
+              "Bénéfice",
+              "Statut"
+          ];
 
-                                                            </Link>
-                                                        </div>
-                                                    </>
-                                                ) : (
-                                                    <span className="text-muted">Aucun</span>
-                                                )}
+      const rows = projects.map((prj, i) => [
+          i + 1,
+          prj.name,
+          prj.client?.name || "-",
+          prj.description || "-",
+          parseFloat(prj.total_cost || 0).toFixed(2),
+          parseFloat(prj.total_expenses || 0).toFixed(2),
+          (
+          parseFloat(prj.total_cost || 0) -
+          parseFloat(prj.total_expenses || 0)
+          ).toFixed(2),
+          prj.status,
+          ]);
 
-                                                {/* زر إنشاء Devis */}
-                                                <div className="mt-2 float-left">
-                                                    <button
-                                                        className="ik ik-plus text-red"
-                                                        onClick={() => {
-                                                            setCurrentProject(c);
-                                                            setShowDevisModal(true);
-                                                        }}
-                                                        title="Créer un Devis"
-                                                    >
-                                                    </button>
-                                                </div>
-                                            </td>
-                                            <td>
-                                                {/*c.status !== 'Approved' && (*/
-                                                    <>
-                                                        <a onClick={(e) => handleedit(e, c)} href="#!">
-                                                            <i className="ik ik-edit f-16 mr-15 text-green"></i>
-                                                        </a>
-                                                        <a
-                                                            href="#"
-                                                            className="ik ik-trash-2 f-16 text-red"
-                                                            onClick={() => handleTrashClick(c.id)}
-                                                        >
-                                                        </a>
-                                                    </>
-                                                /*)*/}
-                                            </td>
-                                        </tr>
-                                    ))
-                                    )}
-                                </tbody>
-                            </table>
-                             {pagination.total > pagination.per_page &&
-                            <nav aria-label="Page navigation example ">
-                                <ul className="pagination float-right">
-                                    <li className={`page-item ${pagination.current_page === 1 ? 'disabled' : ''}`}>
-                                        <button className="page-link" onClick={() => handlePageChange(pagination.current_page - 1)}>Previous</button>
-                                    </li>
-                                    {[...Array(pagination.last_page)].map((_, i) => (
-                                        <li key={i} className={`page-item ${pagination.current_page === i + 1 ? 'active' : ''}`}>
-                                            <button className="page-link" onClick={() => handlePageChange(i + 1)}>
-                                            {i + 1}
-                                            </button>
-                                        </li>
-                                    ))}
-                                    <li className={`page-item ${pagination.current_page === pagination.last_page ? 'disabled' : ''}`}>
-                                        <button className="page-link" onClick={() => handlePageChange(pagination.current_page + 1)}>Next</button>
-                                    </li>
-                                </ul>
-                            </nav>}
-                            { pagination.total &&
-                            <div className="col-sm-2 float-left">
-                                <button onClick={handleDownloadPdf} className="btn btn-primary">
-                                    Imprimer
-                                </button>
-                            </div>
-                            }
-                        </div>
-                </div>
+      exportInvoicesPdf("Listes des Projects", columns, rows, {
+              orientation: pdfOrientation, // ✅ direction choisie
+              totals: {                     // ✅ regroupé proprement
+              totalAmount: totals.totalCost,
+              totalPaid: totals.totalExpenses,
+              totalRest: totals.totalProfit,
+              },
+      });
+    }, [projects, pdfOrientation, totals]);
+  /* === Auto-hide messages === */
+  useEffect(() => {
+    if (addMessage) {
+      const timer = setTimeout(() => setAddMessage(null), 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [addMessage]);
+
+  useEffect(() => {
+    if (errorMessage) {
+      const timer = setTimeout(() => setErrorMessage(null), 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [errorMessage]);
+
+  /* render */
+  return (
+    <>
+       {/* 🔹 afficher les widgets seulement si des factures existent */}
+                    {projects.length > 0 && <ProjectsWidgets totals={totals} loading={loading} />}
+      <div className="card mt-3 shadow-sm">
+
+        {/* 🔹 header */}
+        <div className="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h4 className="mb-0 fw-bold" >
+                <i className="ik ik-briefcase me-1"></i>  Listes des Projects
+            </h4>
+           <div className="d-flex justify-content-end mb-2">
+                <button
+                    className="btn btn-success"
+                    onClick={() => setShowSelectClientModal(true)}
+                >
+                    <i className="ik ik-briefcase me-1"></i>Ajouter projet
+                </button>
             </div>
-
-            {/* Modal Confirmation */}
-            {showModal && (
-                <div className="modal show d-block" tabIndex="-1" role="dialog">
-                <div className="modal-dialog modal-dialog-centered" role="document">
-                    <div className="modal-content">
-                    <div className="modal-header">
-                        <h5 className="modal-title">Confirmation</h5>
-                        <button
-                        type="button"
-                        className="close"
-                        onClick={cancelDelete}
-                        aria-label="Close"
-                        >
-                        <span aria-hidden="true">&times;</span>
-                        </button>
-                    </div>
-                    <div className="modal-body">
-                        <p>Êtes-vous sûr de vouloir supprimer ce Projects ?</p>
-                    </div>
-                    <div className="modal-footer">
-                        <button onClick={confirmDelete} className="btn btn-danger">
-                        Oui, Supprimer
-                        </button>
-                        <button onClick={cancelDelete} className="btn btn-secondary">
-                        Annuler
-                        </button>
-                    </div>
-                    </div>
-                </div>
-                </div>
+          <div className="d-flex align-items-center gap-2 flex-wrap">
+            {pagination.total > 0 && (
+                <>
+                    {/* 🔹 impression */}
+                    <select
+                        className="form-select form-select-sm"
+                        value={pdfOrientation}
+                        onChange={(e) => setPdfOrientation(e.target.value)}
+                        style={{ width: "130px" }}
+                    >
+                        <option value="portrait">📄 Portrait</option>
+                        <option value="landscape">🖼️ Paysage</option>
+                    </select>
+                    <button onClick={handleDownloadPdf} className="btn btn-outline-primary">
+                        <i className="ik ik-printer"></i> Imprimer
+                    </button>
+            </>
             )}
-            {showDevisModal  && currentProject && (
-                <div className="modal show d-block" tabIndex="-1" role="dialog">
-                    <div className="modal-dialog modal-dialog-centered" role="document">
-                    <div className="modal-content">
-                        <div className="modal-header">
-                            <h5 className="modal-title">Créer un Devis</h5>
-                            <button type="button" className="close" onClick={handleCloseDevisModal}>
-                                <span>&times;</span>
+            {/* 🔹 Rechercher */}
+                    <input
+                        type="text"
+                        className="form-control"
+                        style={{ width: "220px" }}
+                        placeholder="🔍 Rechercher..."
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                    />
+          </div>
+        </div>
+        <div className="card-body">
+          <AlertMessage message={errorMessage} type="warning" onClose={() => setErrorMessage(null)} />
+          <AlertMessage message={addMessage} type="success" onClose={() => setAddMessage(null)} />
+
+          <div className="table-responsive">
+            <table className="table table-striped table-hover align-middle shadow-sm border rounded-3">
+              <thead className="bg-gradient text-white" style={{ backgroundColor: "#00695c" }}>
+                <tr>
+                  <th>#</th><th>Nom</th><th>Client</th><th>Description</th><th>Status</th>
+                  <th>Coût Total</th><th>Dépenses</th><th>Bénéfice</th><th>Date Début</th><th>Date Fin</th><th>Devis</th><th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan="12" className="text-center">
+                      <div className="spinner-border text-primary" role="status"></div>
+                    </td>
+                  </tr>
+                ) : (
+                  projects.map((c) => (
+                    <tr key={c.id}>
+                      <th>{c.id}</th>
+                      <td>
+                        <Link to={path_Projectdashboard.replace(":projectId", c.id)} className="fw-bold text-primary">
+                        <i className="ik ik-briefcase me-1"></i>
+                          {c.name}
+                        </Link>
+                      </td>
+                      <td>
+                        {c.client?.name ? (
+                          <Link to={path_Clientdashboard.replace(":clientId", c.client.id)} className="fw-bold text-green">
+                            <i className="ik ik-user me-1"></i>
+                            {c.client.name}
+                          </Link>
+                        ) : <span className="text-muted">Aucun client</span>}
+                      </td>
+                      <td>{c.description}</td>
+                      <td>
+                        <select
+                          className={`form-select form-select-sm text-white fw-semibold rounded-pill px-2 py-1 border-0 ${
+                            c.status === "Draft"
+                                ? "bg-secondary"
+                                : c.status === "In Progress"
+                                ? "bg-info"
+                                : c.status === "Completed"
+                                ? "bg-success"
+                                : "bg-danger"
+                            }`}
+                          value={c.status}
+                          onChange={(e) => handleStatusChange(c.id, e.target.value)}
+                        >
+                          <option value="Draft">Draft</option>
+                          <option value="In Progress">In Progress</option>
+                          <option value="Completed">Completed</option>
+                          <option value="Canceled">Canceled</option>
+                        </select>
+                      </td>
+                      <td>{c.total_cost}</td>
+                      <td>{c.total_expenses}</td>
+                      <td>{c.profit}</td>
+                      <td>{c.start_date}</td>
+                      <td>{c.end_date}</td>
+                      {/* Devis Tooltip */}
+                      <td>
+                            {c.devis && c.devis.length > 0 ? (
+                                <>
+                                {(() => {
+                                    const tooltipId = `tooltip-devis-${c.id}`;
+                                    return (
+                                    <>
+                                        <span
+                                        data-tooltip-id={tooltipId}
+                                        className="badge bg-primary"
+                                        style={{ cursor: "pointer" }}
+                                        >
+                                        #{c.devis[0].number} ({c.devis.length})
+                                        </span>
+
+                                        <Tooltip
+                                            id={tooltipId}
+                                            place="top"
+                                            clickable
+                                            delayHide={300}
+                                            className="max-w-xs"
+                                            style={{
+                                                backgroundColor: "#212529",
+                                                color: "#fff",
+                                                borderRadius: "8px",
+                                                padding: "8px 10px",
+                                                maxWidth: "260px",
+                                                fontSize: "13px",
+                                            }}
+                                            >
+                                            <div>
+                                                {c.devis.map((d) => {
+                                                let color = "text-secondary";
+                                                if (d.status === "Approved") color = "text-success";
+                                                else if (d.status === "Pending") color = "text-warning";
+                                                else if (d.status === "Rejected") color = "text-danger";
+                                                else if (d.status === "Canceled") color = "text-muted";
+
+                                                return (
+                                                    <div key={d.id} className="border-bottom mb-1 pb-1">
+                                                    <strong>#{d.number}</strong>{" "}
+                                                    <span className={color}>— {d.status}</span> <br />
+                                                    <small>
+                                                        {parseFloat(d.total || 0).toFixed(2)} DH{" | "}
+                                                        <Link
+                                                        to={path_DevisDetails.replace(":devisId", d.id)}
+                                                        className="text-info text-decoration-underline"
+                                                        >
+                                                        Ouvrir
+                                                        </Link>
+                                                    </small>
+                                                    </div>
+                                                );
+                                                })}
+                                            </div>
+                                        </Tooltip>
+                                    </>
+                                    );
+                                })()}
+                                </>
+                            ) : (
+                                <span className="text-muted">Aucun</span>
+                            )}
+                        </td>
+                      {/*<td>
+                        {c.devis?.[0] ? (
+                          <Link to={path_DevisDetails.replace(":devisId", c.devis[0].id)} className="text-primary">
+                            #{c.devis[0].number} - {c.devis[0].status}
+                          </Link>
+                        ) : <span className="text-muted">Aucun</span>}
+                      </td>
+                      <td>
+                        <a onClick={(e) => handleEdit(e, c)} href="#!"><i className="ik ik-edit f-16 mr-15 text-green"></i></a>
+                        <a href="#!" className="ik ik-trash-2 f-16 text-red" onClick={() => handleTrashClick(c.id)}></a>
+                        <a href="#!" className="ik ik-plus f-16 text-blue" title="Créer un Devis" onClick={() => { setCurrentProject(c); setShowDevisModal(true); }}></a>
+                      </td>*/}
+                       {/* 🔸 Actions */}
+                      <td className="text-center">
+                        <div className="btn-group" role="group">
+                            <button
+                                className={`btn btn-sm ${
+                                    c.devis.length === 0
+                                    ? "btn-outline-primary"
+                                    : "btn-outline-success"
+                                } d-flex align-items-center gap-1`}
+                                title={
+                                    c.devis.length === 0
+                                    ? "Créer un devis"
+                                    : "Ajouter un autre devis"
+                                }
+                                onClick={() => {
+                                    setCurrentProject(c);
+                                    setShowDevisModal(true);
+                                }}
+                            >
+                                <i
+                                    className={`ik ${
+                                    c.devis.length === 0 ? "ik-file-plus" : "ik-file-text"
+                                    }`}
+                                ></i>
+                            </button>
+
+                            <button
+                                className="btn btn-sm btn-outline-danger"
+                                title="Supprimer"
+                                onClick={() => handleTrashClick(c.id)}
+                            >
+                                <i className="ik ik-trash-2"></i>
+                            </button>
+
+                            <button
+                                className="btn btn-sm btn-outline-primary"
+                                title="Modifier"
+                                onClick={() => handleEditClick(c)}
+                                role="button"
+                            >
+                                <i className="ik ik-edit"></i>
                             </button>
                         </div>
-                       <DevisForm
-                            projectId={currentProject.id}
-                            clientId={currentProject.client_id}
-                            projectName={currentProject.name}
-                            onClose={handleCloseDevisModal}
-                        />
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              {/* 🔹 Afficher le total uniquement si des factures existent */}
+                {projects.length > 0 && (
+                <tfoot className="table-light fw-bold">
+                    <tr>
+                        <td colSpan="5" className="text-end">
+                            Total :
+                        </td>
+                        <td className="text-dark">{totals.totalCost.toFixed(2)} DH</td>
+                        <td className="text-success">{totals.totalExpenses.toFixed(2)} DH</td>
+                        <td className="text-danger">{totals.totalProfit.toFixed(2)} DH</td>
+                        <td colSpan="4"></td>
+                    </tr>
+                </tfoot>
+                )}
+            </table>
+            {pagination.total > 0 && (
+                <div className="d-flex flex-wrap justify-content-between align-items-center mt-3 gap-2">
+                    <span>
+                    Page {pagination.current_page} sur {pagination.last_page} —{" "}
+                    <strong>{pagination.total}</strong> factures
+                    </span>
+                    {/* per page */}
+                    <div className="d-flex align-items-center gap-2">
+                        <label htmlFor="perPage" className="fw-semibold mb-0">
+                            Afficher :
+                        </label>
+                        <select
+                            id="perPage"
+                            className="form-select form-select-sm"
+                            style={{ width: "80px" }}
+                            value={pagination.per_page}
+                            onChange={(e) => fetchProjects({ page: 1, perPage: Number(e.target.value) })}
+                        >
+                            {[5, 10, 25, 50, 100].map((size) => (
+                            <option key={size} value={size}>{size}</option>
+                            ))}
+                        </select>
                     </div>
+                    {/* Pagination */}
+                    <div className="btn-group">
+                        <button
+                            className="btn btn-outline-secondary"
+                            disabled={pagination.current_page === 1}
+                            onClick={() => handlePageChange(pagination.current_page - 1)}
+                        >
+                            ← Précédent
+                        </button>
+                        {[...Array(pagination.last_page)].map((_, i) => (
+                            <button
+                            key={i}
+                            className={`btn ${
+                                pagination.current_page === i + 1 ? "btn-primary" : "btn-outline-secondary"
+                            }`}
+                            onClick={() => handlePageChange(i + 1)}
+                            >
+                            {i + 1}
+                            </button>
+                        ))}
+                        <button
+                            className="btn btn-outline-secondary"
+                            disabled={pagination.current_page === pagination.last_page}
+                            onClick={() => handlePageChange(pagination.current_page + 1)}
+                        >
+                            Suivant →
+                        </button>
                     </div>
                 </div>
             )}
 
-    </>
-}
+          </div>
+        </div>
+      </div>
 
+      {/* Modals */}
+      {showModal && (
+        <div className="modal show d-block" tabIndex="-1" role="dialog">
+          <div className="modal-dialog modal-dialog-centered" role="document">
+            <div className="modal-content">
+              <div className="modal-header">
+                <h5 className="modal-title">Confirmation</h5>
+                <button type="button" className="close" onClick={cancelDelete}><span>&times;</span></button>
+              </div>
+              <div className="modal-body">
+                <p>Êtes-vous sûr de vouloir supprimer ce Project ?</p>
+              </div>
+              <div className="modal-footer">
+                <button onClick={confirmDelete} className="btn btn-danger">Oui, Supprimer</button>
+                <button onClick={cancelDelete} className="btn btn-secondary">Annuler</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDevisModal && currentProject && (
+        <div className="modal show d-block" tabIndex="-1" role="dialog">
+          <div className="modal-dialog modal-dialog-centered" role="document">
+            <div className="modal-content">
+              <div className="modal-header">
+                <h5 className="modal-title">Créer un Devis</h5>
+                <button type="button" className="close" onClick={handleCloseDevisModal}><span>&times;</span></button>
+              </div>
+              <DevisForm
+                projectId={currentProject.id}
+                clientId={currentProject.client_id}
+                projectName={currentProject.name}
+                onClose={handleCloseDevisModal}
+              />
+            </div>
+          </div>
+        </div>
+
+      )}
+      {/* Project Add Modal*/}
+      <ProjectAddModal
+            show={showProjectModal}
+            onClose={closeProjectAddModal}
+            client={selectedClient}
+            project={editingProject}
+            isEditing={isEditing}
+            onAdded={(message) => {
+                fetchProjects(); // ✅ تحديث البيانات مباشرة من الـ context
+                setAddMessage(message);
+                setEditingProject(null);
+                setIsEditing(false);
+                setErrorMessage(null);
+                setTimeout(() => setAddMessage(null), 3000); // 🔄 تنظيف الرسالة بعد 3 ثواني
+            }}
+        />
+        {/* Selected Client Modal */}
+        <SelectedClientModal
+            show={showSelectClientModal}
+            onClose={() => setShowSelectClientModal(false)}
+            onSelect={handleSelectClient}
+        />
+      {/* Custom Styles */}
+      <style jsx="true">{`
+        .react-tooltip {
+            background-color: #212529 !important;
+            color: #f8f9fa !important;
+            font-size: 13px;
+            border-radius: 8px;
+            padding: 8px 10px;
+            max-width: 260px;
+        }
+
+        .react-tooltip .border-bottom {
+        border-color: rgba(255, 255, 255, 0.1) !important;
+        }
+      `}</style>
+    </>
+  );
+}

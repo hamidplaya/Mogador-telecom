@@ -18,7 +18,10 @@ class DevisDetailController extends Controller
         $devis->load([
             'project.client',
             'creator',
-            'details.item'
+            //'details.item'
+            'details' => function ($query) {
+            $query->with('item')->orderBy('id', 'desc'); // 👈 هنا الترتيب
+        }
         ]);
 
         return response()->json([
@@ -176,6 +179,11 @@ class DevisDetailController extends Controller
             'total_ht'  => $total_ht,
             'total_ttc' => $total_ttc,
             'total_amount' => $total_ttc,
+        ]);
+        // تحديث جدول projects المرتبط
+        $project = $devis->project;
+        $project->update([
+            'total_cost' => $project->devis()->sum('total_ttc') // جمع كل TTC من كل Devis مرتبط
         ]);
 
         return response()->json([

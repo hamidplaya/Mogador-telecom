@@ -6,6 +6,7 @@ import { ProjectDashboardProvider } from "../../../context/ProjectDashboarContex
 //import TechnicienDashboardList from "./TechnicienDashboardList";
 import { VehicleDashboardProvider } from "../../../context/VehicleDashboardContext";
 import WidgetVehicle from "./WidgetVehicle";
+import VehicleDashboardList from "./VehicleDashboardList.JSX";
 
 export default function VehicleDashboard() {
     const [vehicleData, setVehicleData] = useState(null);
@@ -24,8 +25,8 @@ export default function VehicleDashboard() {
                         page="Vehicle Dashboard"
                     />
                     {<WidgetVehicle />}
-                    <div className="row">Vehicle VehicleDashboardList
-                            {/*<VehicleDashboardList onTechnicienLoaded={setVehicleData} />*/}
+                    <div className="row">
+                            {<VehicleDashboardList onVehicleLoaded={setVehicleData} />}
                     </div>
             </ProjectDashboardProvider>
         </VehicleDashboardProvider>

@@ -25,11 +25,7 @@ export default function ClientDashboard() {
                         page="Client Dashboard"
                     />
                     <WidgetClient />
-                    <div className="row">
-                        <div className="col-md-12">
-                            <ClientDashboardList onClientLoaded={setClientData} />
-                        </div>
-                    </div>
+                    <ClientDashboardList onClientLoaded={setClientData} />
                 </DevisProvider>
             </ProjectsProvider>
         </ClientDashboardProvider>

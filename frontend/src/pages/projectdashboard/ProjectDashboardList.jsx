@@ -1,116 +1,108 @@
+//ProjectDashboardList.jsx
+import React, { useEffect, useState } from "react";
 import ProjectTask from "./ProjectTask";
 import ProjectExpense from "./ProjectExpense";
-import { useState } from "react";
-import ProjectTaskAdd from "./ProjectTaskAdd";
-import ProjectExpenseAdd from "./ProjectExpenseAdd";
+import TasksWidget from "../projects/tasks/TasksWidget";
 
-export default function ProjectDashboardList(){
+export default function ProjectDashboardList() {
+  const [activeTab, setActiveTab] = useState("ProjectExpense");
+  const [search, setSearch] = useState("");
+  const [pdfOrientation, setPdfOrientation] = useState("portrait");
+  const [taskStats, setTaskStats] = useState(null);
+  /*useEffect(() => {
+      onSelect(activeTab)
+  }, [activeTab]);*/
 
-    const [activeTab, setActiveTab] = useState("ProjectExpense");
-    const [editMode, setEditMode] = useState(false);
-    const [taskToEdit, setTaskToEdit] = useState(null);
-    const [expenseToEdit, setExpenseToEdit] = useState(null);
+  /*   Tab Navigation Structure   */
+  return <>
 
-    const handleTabClick = (tabName) => (e) => {
-        e.preventDefault();
-        setActiveTab(tabName);
-    };
+          {/* ✅ استخدم المتغير الصحيح
+          {activeTab === "ProjectExpense" && (
+            <ExpensesWidget />
+          )}*/}
 
-    return(
-        <>
-            {/* 👇 عرض الإضافة حسب التاب */}
-            {activeTab === "ProjectExpense" && (
-                <ProjectExpenseAdd
-                    editMode={editMode}
-                    expenseToEdit={expenseToEdit}
-                    onCancelEdit={() => {
-                        setEditMode(false);
-                        setExpenseToEdit(null);
-                    }}
-                />
-            )}
-            {activeTab === "ProjectTask" && (
-                <ProjectTaskAdd
-                    editMode={editMode}
-                    taskToEdit={taskToEdit}
-                    onCancelEdit={() => {
-                        setEditMode(false);
-                        setTaskToEdit(null);
-                    }}
-                />
-            )}
+          {activeTab === "ProjectTask" && (
+            <>
+              <TasksWidget stats={taskStats} />
+            </>
+          )}
+    <div className="row">
+        <div className="col-md-12">
             <div className="card">
-                <div className="card-header d-block">
-                    <div className="col-sm-12"><h3>Dépenses / Tâches </h3></div>
-                    <div className="col-sm-3 float-right">
-                        <input className="form-control" placeholder="search..." />
-                    </div>
-                    <div className="col-md-6 float-left"><br />
-                        <div className="form-group row">
-                        <label className="col-md-2 col-form-label">Show</label>
-                        <div className="col-md-2">
-                            <select className="form-control">
-                            <option value={10}>10</option>
-                            <option value={25}>25</option>
-                            <option value={50}>50</option>
-                            <option value={100}>100</option>
+                <div className="card-header d-flex justify-content-between align-items-center">
+                    <h4>Liste des { activeTab === "ProjectExpense"? "Dépenses":"Tâches"}</h4>
+                    <div className="d-flex align-items-center gap-2">
+                        {/*pagination.total > 0 && (*/}
+                        <>
+                            <select
+                            className="form-select form-select-sm"
+                            value={pdfOrientation}
+                            onChange={(e) => setPdfOrientation(e.target.value)}
+                            style={{ width: "130px" }}
+                            >
+                            <option value="portrait">📄 Portrait</option>
+                            <option value="landscape">🖼️ Paysage</option>
                             </select>
-                        </div>
-                        </div>
+                            <button
+                                //onClick={handleDownloadPdf}
+                                className="btn btn-outline-primary"
+                            >
+                                <i className="ik ik-printer"></i> Imprimer
+                            </button>
+                        </>
+                        {/*)*/}
+                        <input
+                            type="text"
+                            className="form-control"
+                            style={{ width: "220px" }}
+                            placeholder="🔍 Rechercher..."
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                        />
+                        <button
+                            className="btn btn-primary"
+                            //onClick={() => setShowSelectProjectModal(true)}
+                        >
+                            <i className="ik ik-plus"></i> Ajouter { activeTab === "ProjectExpense"? "Dépense":"Tâche"}
+                        </button>
                     </div>
                 </div>
 
-                <div className="card-body p-0 table-border-style">
-                    <ul className="nav nav-pills custom-pills" role="tablist">
+                <div className="card-body">
+                    <ul className="nav nav-pills mb-3">
                         <li className="nav-item">
-                        <a
+                            <button
                             className={`nav-link ${activeTab === "ProjectExpense" ? "active" : ""}`}
-                            href="#"
-                            onClick={handleTabClick("ProjectExpense")}
-                        >
+                            onClick={() => setActiveTab("ProjectExpense")}
+                            >
                             Dépenses
-                        </a>
+                            </button>
                         </li>
                         <li className="nav-item">
-                        <a
+                            <button
                             className={`nav-link ${activeTab === "ProjectTask" ? "active" : ""}`}
-                            href="#"
-                            onClick={handleTabClick("ProjectTask")}
-                        >
+                            onClick={() => setActiveTab("ProjectTask")}
+                            >
                             Tâches
-                        </a>
+                            </button>
                         </li>
                     </ul>
 
                     <div className="tab-content">
                         {activeTab === "ProjectExpense" && (
-                        <div className="tab-pane fade active show">
-                            <div className="card-body">
-                                <ProjectExpense
-                                    onEditExpense={(expense) => {
-                                        setEditMode(true);
-                                        setExpenseToEdit(expense);
-                                    }}
-                                />
+                            <div className="tab-pane fade show active">
+                            <ProjectExpense />
                             </div>
-                        </div>
                         )}
                         {activeTab === "ProjectTask" && (
-                        <div className="tab-pane fade active show">
-                            <div className="card-body">
-                                <ProjectTask
-                                    onEditTask={(task) => {
-                                        setEditMode(true);
-                                        setTaskToEdit(task);
-                                    }}
-                                />
+                            <div className="tab-pane fade show active">
+                                <ProjectTask onStatsChange={(stats) => setTaskStats(stats)} />
                             </div>
-                        </div>
                         )}
                     </div>
                 </div>
+            </div>
         </div>
-
-        </>
-    )
+    </div>
+  </>
 }

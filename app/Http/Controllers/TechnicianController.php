@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ProjectTaskVehicle;
 use App\Models\Technician;
 use Illuminate\Http\Request;
 
@@ -12,22 +13,36 @@ class TechnicianController extends Controller
      */
     public function index(Request $request)
     {
-        //
-         // جملة البداية
-        $query = Technician::with('creator');
 
-        // لو فيه باراميتر ?search=... نفّذ البحث
-        if ($request->has('search') && !empty($request->search)) {
+        $query = Technician::with('creator')
+            ->withCount('tasks') // عدد المهام
+            ->withSum('tasks as total_hours', 'hours_worked') // مجموع الساعات
+            ->withSum('tasks as total_cost', 'total_cost'); // مجموع التكلفة
+
+        // 🔍 البحث بالاسم أو البريد أو الهاتف
+        if ($request->filled('search')) {
             $search = $request->search;
-
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
                 ->orWhere('email', 'like', "%{$search}%")
                 ->orWhere('phone', 'like', "%{$search}%");
             });
         }
-        // رجّع النتيجة
-        return $query->paginate($request->input('per_page', 10));
+
+        // ⚙️ جلب النتيجة
+        $technicians = $query->orderBy('id', 'desc')->get();
+
+        // 📊 معلومات إضافية (عدد المركبات، آخر مشروع، الخ)
+        $technicians->each(function ($tech) {
+            $tech->vehicles_count = ProjectTaskVehicle::where('technician_id', $tech->id)->distinct('vehicle_id')->count('vehicle_id');
+
+            // آخر مهمة (يمكن منها استخراج آخر مشروع)
+            $lastTask = $tech->tasks()->with('project')->latest('task_date')->first();
+            $tech->last_project = $lastTask?->project?->name ?? null;
+            $tech->last_task_date = $lastTask?->task_date ?? null;
+        });
+
+        return response()->json($technicians);
     }
     /**
      * Display a listing of the deleted Technicians.

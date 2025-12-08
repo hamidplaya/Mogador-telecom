@@ -1,45 +1,81 @@
+//Login.jsx
 import { useState } from "react";
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from "../../context/AuthContext";
-import { Route_Dashboard, Route_Login } from "../../router";
+import { Route_Dashboard } from "../../router";
 
-export default function Login(){
+export default function Login() {
 
     const [email, setEmail] = useState("hamid@gmail.com");
     const [password, setPassword] = useState("123456");
-    const navigate = useNavigate();
-    const { login } = useAuth();
-    // submit form
-    const submitform = async (e)=>{
-        e.preventDefault()
-        const res = await login (email, password);
-        if ( res === 204  ) navigate(Route_Dashboard);
-    }
+    const [loading, setLoading] = useState(false);
 
-    return <>
+    const navigate = useNavigate();
+    const { login, errors } = useAuth(); // ⭐ جلب الأخطاء
+
+    const submitform = async (e)=>{
+        e.preventDefault();
+        setLoading(true);
+
+        const result = await login(email, password);
+        setLoading(false);
+
+        if (result === 204) {
+            navigate(Route_Dashboard);
+        }
+    };
+
+    return (
         <form onSubmit={submitform}>
-            <div className="form-group">
-              <input onChange={(e)=>setEmail(e.target.value)} type="text" className="form-control" placeholder="Email" required value={email} />
-              <i className="ik ik-user" />
+
+            {/* ⭐ عرض الأخطاء العامة */}
+            {errors?.message && (
+                <div className="alert alert-danger py-2">{errors.message}</div>
+            )}
+
+            {/* ⭐ عرض أخطاء Email */}
+            {errors?.email && (
+                <div className="alert alert-danger py-2">{errors.email[0]}</div>
+            )}
+
+            {/* ⭐ عرض أخطاء Password */}
+            {errors?.password && (
+                <div className="alert alert-danger py-2">{errors.password[0]}</div>
+            )}
+
+            <div className="mb-3">
+                <label className="form-label">Email</label>
+                <input
+                    type="email"
+                    className="form-control"
+                    value={email}
+                    onChange={(e)=>setEmail(e.target.value)}
+                    required
+                />
             </div>
-            <div className="form-group">
-              <input onChange={(e)=>setPassword(e.target.value)} type="password" className="form-control" placeholder="Password" required value={password} />
-              <i className="ik ik-lock" />
+
+            <div className="mb-3">
+                <label className="form-label">Password</label>
+                <input
+                    type="password"
+                    className="form-control"
+                    value={password}
+                    onChange={(e)=>setPassword(e.target.value)}
+                    required
+                />
             </div>
-            <div className="row">
-              <div className="col text-left">
-                <label className="custom-control custom-checkbox">
-                  <input type="checkbox" className="custom-control-input" id="item_checkbox" name="item_checkbox" defaultValue="option1" />
-                  <span className="custom-control-label">&nbsp;Remember Me</span>
-                </label>
-              </div>
-              <div className="col text-right">
-                <a href="forgot-password.html">Forgot Password ?</a>
-              </div>
-            </div>
-            <div className="sign-btn text-center">
-              <button className="btn btn-theme">Sign In</button>
-            </div>
-          </form>
-    </>
+
+            <button
+                type="submit"
+                className="btn btn-primary w-100"
+                disabled={loading}
+            >
+                {loading ? (
+                    <span className="spinner-border spinner-border-sm"></span>
+                ) : (
+                    "Submit"
+                )}
+            </button>
+        </form>
+    );
 }

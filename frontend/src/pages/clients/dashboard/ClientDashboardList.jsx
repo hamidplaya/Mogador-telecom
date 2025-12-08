@@ -6,30 +6,33 @@ import ProjectsClient from "./ProjectsClient.jsx";
 import ProjectClientAdd from "./ProjectClientAdd.jsx";
 import { useProjects } from "../../../context/ProjectsContext.jsx";
 
-export default function ClientDashboardList({ onClientLoaded }){
+const TABS = ["Projects", "Devis"];
 
-    const { projects, loading } = useProjects(); // 👈 جلب البيانات من context
+export default function ClientDashboardList({ onClientLoaded }) {
+    const { projects, loading } = useProjects();
 
-    const [activeTab, setActiveTab] = useState("Projects");
+    const [activeTab, setActiveTab] = useState(TABS[0]);
     const [editMode, setEditMode] = useState(false);
     const [devisToEdit, setDevisToEdit] = useState(null);
     const [projectToEdit, setProjectToEdit] = useState(null);
 
-
-    const handleTabClick = (tabName) => (e) => {
-        e.preventDefault();
-        setActiveTab(tabName);
-    };
-
     useEffect(() => {
-        if (!loading && projects.length > 0 && projects[0].client) {
-            onClientLoaded(projects[0].client); // نرسل بيانات الـ client للأب
+        if (!loading && projects.length && projects[0].client) {
+            onClientLoaded(projects[0].client);
         }
     }, [loading, projects, onClientLoaded]);
-    return(
-        <>
-            {/* 👇 عرض الإضافة حسب التاب */}
-            {activeTab === "Projects" && (
+
+    const handleTabClick = (tab) => (e) => {
+        e.preventDefault();
+        setActiveTab(tab);
+        setEditMode(false);
+        setDevisToEdit(null);
+        setProjectToEdit(null);
+    };
+
+    const renderAddForm = () => {
+        if (activeTab === "Projects") {
+            return (
                 <ProjectClientAdd
                     editMode={editMode}
                     projectToEdit={projectToEdit}
@@ -38,8 +41,9 @@ export default function ClientDashboardList({ onClientLoaded }){
                         setProjectToEdit(null);
                     }}
                 />
-            )}
-            {activeTab === "Devis" && (
+            );
+        } else if (activeTab === "Devis") {
+            return (
                 <DevisClientAdd
                     editMode={editMode}
                     devisToEdit={devisToEdit}
@@ -48,73 +52,55 @@ export default function ClientDashboardList({ onClientLoaded }){
                         setDevisToEdit(null);
                     }}
                 />
-            )}
+            );
+        }
+    };
+
+    const renderTabContent = () => {
+        if (activeTab === "Projects") {
+            return (
+                <ProjectsClient onEditProject={(p) => { setEditMode(true); setProjectToEdit(p); }} />
+            );
+        } else if (activeTab === "Devis") {
+            return (
+                <DevisClient onEditDevis={(d) => { setEditMode(true); setDevisToEdit(d); }} />
+            );
+        }
+    };
+
+    const clientName = projects[0]?.client?.name || "Dashboard";
+
+    return (
+        <>
+            {renderAddForm()}
+
             <div className="card">
                 <div className="card-header d-block">
-                    <div className="col-sm-12">
-                        <h3>Client
-                            {" "}
-                            {projects[0]?.client ? (
-                                <span className="text-red">{projects[0].client.name}</span>
-                            ) : (
-                                "Dashboard"
-                            )}
-                        </h3>
-                    </div>
+                    <h3>Client <span className="text-red">{clientName}</span></h3>
                 </div>
 
                 <div className="card-body p-0 table-border-style">
-                    <ul className="nav nav-pills custom-pills" role="tablist">
-                        <li className="nav-item">
-                        <a
-                            className={`nav-link ${activeTab === "Projects" ? "active" : ""}`}
-                            href="#"
-                            onClick={handleTabClick("Projects")}
-                        >
-                            Projects
-                        </a>
-                        </li>
-                        <li className="nav-item">
-                        <a
-                            className={`nav-link ${activeTab === "Devis" ? "active" : ""}`}
-                            href="#"
-                            onClick={handleTabClick("Devis")}
-                        >
-                            Devis
-                        </a>
-                        </li>
+                    <ul className="nav nav-pills custom-pills mb-3" role="tablist">
+                        {TABS.map((tab) => (
+                            <li className="nav-item" key={tab}>
+                                <a
+                                    className={`nav-link ${activeTab === tab ? "active" : ""}`}
+                                    href="#"
+                                    onClick={handleTabClick(tab)}
+                                >
+                                    {tab}
+                                </a>
+                            </li>
+                        ))}
                     </ul>
 
                     <div className="tab-content">
-                        {activeTab === "Projects" && (
                         <div className="tab-pane fade active show">
-                            <div className="card-body">
-                                {/**/<ProjectsClient
-                                    onEditProject={(project) => {
-                                        setEditMode(true);
-                                        setProjectToEdit(project);
-                                    }}
-
-                                />}
-                            </div>
+                            <div className="card-body">{renderTabContent()}</div>
                         </div>
-                        )}
-                        {activeTab === "Devis" && (
-                        <div className="tab-pane fade active show">
-                            <div className="card-body">
-                                {<DevisClient
-                                    onEditDevis={(devis) => {
-                                        setEditMode(true);
-                                        setDevisToEdit(devis);
-                                    }}
-                                />}
-                            </div>
-                        </div>
-                        )}
                     </div>
                 </div>
-        </div>
-
+            </div>
         </>
-    )
+    );
 }

@@ -1,210 +1,304 @@
-import { useCallback, useState } from "react";
+//ServiceList.jsx
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { exportTablePdf } from "../../api/pdfExporter";
-import { debounce } from 'lodash';
+import Swal from "sweetalert2";
+import { debounce } from "lodash";
 import { useServices } from "../../context/ServiceContext";
-import ServiceAdd from "./ServiceAdd";
-import ServiceEdit from "./ServiceEdit";
+import ServicesAddModal from "./ServicesAddModal";
+import ServicesWidgets from "./ServicesWidgets";
 
 export default function ServiceList(){
 
-    const { services, deleteService, searchServices, fetchServices, pagination, loading } = useServices();
-    const [perPage, setPerPage] = useState(10);
-    const [mode, setMode] = useState('add'); // 'add' or 'edit'
-    const [editeditSrv, setEditSrv] = useState(null);
-    const [showModal, setShowModal] = useState(false);
-    const [serviceIdToDelete, setServiceIdToDelete] = useState(null);
+    const { services, deleteService, fetchServices, loading } = useServices();
 
-    const handlePageChange = useCallback(async (newPage) => {
-        setMode('add');
-        await fetchServices(newPage, perPage);
-    }, [fetchServices, perPage]);
+      const [search, setSearch] = useState("");
+      const [perPage, setPerPage] = useState(10);
+      const [currentPage, setCurrentPage] = useState(1);
+      const [showServiceModal, setShowServiceModal] = useState(false);
+      const [editingService, setEditingService] = useState(null);
+      const [isEditing, setIsEditing] = useState(false);
 
-    // افعل نفس الشيء مع باقي الدوال التي تعتمد على props أو state
-    const handlePerPageChange = useCallback(async (e) => {
-        const value = parseInt(e.target.value, 10);
-        setMode('add');
-        setPerPage(value);
-        await fetchServices(1, value);
-    }, [fetchServices]);
+      /** 🔍 Recherche optimisée (debounce) */
+      const debouncedSearch = useMemo(
+        () =>
+          debounce((term) => {
+            fetchServices({ search: term });
+          }, 500),
+        [fetchServices]
+      );
 
-    const handleTrashClick = useCallback((id) => {
-        setMode('add');
-        setServiceIdToDelete(id);
-        setShowModal(true);
-    }, []);
+      useEffect(() => {
+        if (search.length === 0 || search.length > 2) {
+          debouncedSearch(search);
+        }
+        return () => debouncedSearch.cancel();
+      }, [search, debouncedSearch]);
 
+      /** 🧩 Pagination calculée */
+      const totalPages = useMemo(() => Math.ceil(services.length / perPage), [services.length, perPage]);
+      const paginatedServices = useMemo(() => {
+        const start = (currentPage - 1) * perPage;
+        return services.slice(start, start + perPage);
+      }, [services, currentPage, perPage]);
 
-    const confirmDelete = async () => {
-        await deleteService(serviceIdToDelete);
-        setShowModal(false);
-        setServiceIdToDelete(null);
-    };
+      /** 🧹 Modal */
+      const closeModal = useCallback(() => {
+        setEditingService(null);
+        setIsEditing(false);
+        setShowServiceModal(false);
+      }, []);
 
-    const cancelDelete = () => {
-        setShowModal(false);
-        setServiceIdToDelete(null);
-    };
-    const handleedit = (e,srv)=>{
-        e.preventDefault();
-        setMode('edit');
-        setEditSrv(srv);
-    }
-    const searchChange = useCallback(
-        debounce(async (term) => {
-            if (term.length > 2) {
-                await searchServices(term, 1, perPage);
-            } else if (term.length === 0) {
-                await fetchServices(1, perPage);
+      /** ✏️ Éditer */
+      const handleEditClick = useCallback((tech) => {
+        setEditingService(tech);
+        setIsEditing(true);
+        setShowServiceModal(true);
+      }, []);
+
+      /** 🗑️ Supprimer */
+      const handleTrashClick = useCallback(
+        async (id) => {
+          const result = await Swal.fire({
+            title: "Supprimer ce service ?",
+            text: "Cette action est irréversible.",
+            icon: "warning",
+            showCancelButton: true,
+            confirmButtonColor: "#d33",
+            cancelButtonColor: "#3085d6",
+            confirmButtonText: "Oui, supprimer",
+            cancelButtonText: "Annuler",
+          });
+
+          if (result.isConfirmed) {
+            const res = await deleteService(id);
+            if (res.error) {
+              Swal.fire("❌ Erreur", res.message, "error");
+            } else {
+              Swal.fire("✅ Supprimé", res.message, "success");
+              fetchServices();
             }
-        }, 300),
-        [searchServices, fetchServices, perPage]
-    );
-    // handle Search Change :
-    const handleSearchChange = (e) => {
-        setMode('add');
-        searchChange(e.target.value.trim());
+          }
+        },
+        [deleteService, fetchServices]
+      );
+    /** 📤 Export PDF */
+  const handleDownloadPdf = useCallback(() => {
+    const columns = ["#", "Nom", "coût unitaire"];
+    const rows = services.map((t) => [
+        t.id || "—",
+        t.name || "—",
+        t.unit_cost || "—",
+    ]);
+    exportTablePdf("Liste des Services", columns, rows);
+  }, [services]);
+  /** -------------------- 🧮 Calculs -------------------- */
+    const stats = useMemo(() => {
+    if (!services?.length) {
+        return {
+        totalServices: 0,
+        totalRevenue: 0,
+        totalQuantity: 0,
+        totalUsage: 0,
+        topByUsage: [],
+        topByRevenue: [],
+        };
+    }
+
+    let totalRevenue = 0;
+    let totalQuantity = 0;
+    let totalUsage = 0;
+
+    const byUsage = {};
+    const byRevenue = {};
+
+    for (const s of services) {
+        const name = s.name || "—";
+        const revenue = parseFloat(s.total_revenue || 0);
+        const quantity = parseFloat(s.total_quantity || 0);
+        const usage = parseInt(s.usage_count || 0);
+
+        totalRevenue += revenue;
+        totalQuantity += quantity;
+        totalUsage += usage;
+
+        byUsage[name] = (byUsage[name] || 0) + usage;
+        byRevenue[name] = (byRevenue[name] || 0) + revenue;
+    }
+
+    const top = (obj) =>
+        Object.entries(obj)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([name, total]) => ({ name, total }));
+
+    return {
+        totalServices: services.length,
+        totalRevenue,
+        totalQuantity,
+        totalUsage,
+        topByUsage: top(byUsage),
+        topByRevenue: top(byRevenue),
     };
-    // imprimer :
-    const handleDownloadPdf = () => {
-        const columns = ["#", "Nom", "coût unitaire"];
-        const rows = services.map(t => [
-            t.id,
-            t.name,
-            t.unit_cost,
-        ]);
-
-        exportTablePdf("Liste des Services", columns, rows);
-    };
-    return <>
-            {mode === 'add' && <ServiceAdd />}
-            {mode === 'edit' && <ServiceEdit srv={editeditSrv} cancelEdit={() => setMode('add')} />}
-
-            <div className="card">
-                <div className="card-header d-block">
-                    <div className="col-sm-12"><h3>Listes des Services</h3></div>
-                    <div className="col-sm-3 float-right">
-                        <input onChange={handleSearchChange} className="form-control" placeholder="search..." />
-                    </div>
-                    <div className="col-md-6 float-left"><br/>
-                        <div className="form-group row">
-                            <label className="col-md-2 col-form-label" htmlFor="exampleSelectGender">Show</label>
-                            <div className="col-md-2">
-                                <select disabled={pagination.total === 0 } className="form-control" id="exampleSelectGender" value={perPage} onChange={handlePerPageChange}>
-                                    <option value={10}>10</option>
-                                    <option value={25}>25</option>
-                                    <option value={50}>50</option>
-                                    <option value={100}>100</option>
-                                </select>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div className="card-body p-0 table-border-style">
-                        <div className="table-responsive">
-                            <table className="table table-hover">
-                                <thead>
-                                    <tr>
-                                        <th>#</th>
-                                        <th>Nom</th>
-                                        <th>coût unitaire</th>
-                                        <th>Créateur</th>
-                                        <th>Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {loading ? (
-                                        <tr>
-                                        <td colSpan="7" className="text-center">
-                                            <div className="spinner-border text-primary" role="status">
-                                            <span className="sr-only">Loading...</span>
-                                            </div>
-                                        </td>
-                                        </tr>
-                                    ) : (
-                                    services.map((c) => (
-                                        <tr key={c.id}>
-
-                                            <th scope="row">
-                                                {c.id}
-                                            </th>
-
-                                            <td>{c.name}</td>
-                                            <td>{c.unit_cost}</td>
-                                            <td>{c.creator.name}</td>
-                                            <td>
-                                                <a onClick={(e) => handleedit(e, c)} href="#!"><i className="ik ik-edit f-16 mr-15 text-green"></i></a>
-                                                <a
-                                                href="#"
-                                                className="ik ik-trash-2 f-16 text-red"
-                                                onClick={() => handleTrashClick(c.id)}
-                                                >
-                                                </a>
-                                            </td>
-                                        </tr>
-                                    ))
-                                    )}
-                                </tbody>
-                            </table>
-                             {pagination.total > pagination.per_page &&
-                            <nav aria-label="Page navigation example ">
-                                <ul className="pagination float-right">
-                                    <li className={`page-item ${pagination.current_page === 1 ? 'disabled' : ''}`}>
-                                        <button className="page-link" onClick={() => handlePageChange(pagination.current_page - 1)}>Previous</button>
-                                    </li>
-                                    {[...Array(pagination.last_page)].map((_, i) => (
-                                        <li key={i} className={`page-item ${pagination.current_page === i + 1 ? 'active' : ''}`}>
-                                            <button className="page-link" onClick={() => handlePageChange(i + 1)}>
-                                            {i + 1}
-                                            </button>
-                                        </li>
-                                    ))}
-                                    <li className={`page-item ${pagination.current_page === pagination.last_page ? 'disabled' : ''}`}>
-                                        <button className="page-link" onClick={() => handlePageChange(pagination.current_page + 1)}>Next</button>
-                                    </li>
-                                </ul>
-                            </nav>}
-                            { pagination.total &&
-                            <div className="col-sm-2 float-left">
-                                <button onClick={handleDownloadPdf} className="btn btn-primary">
-                                    Imprimer
-                                </button>
-                            </div>
-                            }
-                        </div>
-                </div>
+    }, [services]);
+    {/* render */}
+  return (
+    <>
+       {/* 🔹 afficher les widgets seulement si des techniciens existent*/}
+                                       {services.length > 0 && <ServicesWidgets stats={stats} loading={loading}  />}
+      <div className="card shadow-sm border-0">
+        {/* Header */}
+        <div className="card-header bg-light d-flex justify-content-between align-items-center flex-wrap">
+          <h4 className="mb-2 mb-md-0">👷 Liste des services</h4>
+          <div className="d-flex align-items-center gap-2 flex-wrap">
+            <div className="position-relative">
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="form-control ps-4"
+                placeholder="🔍 Rechercher un Service..."
+                style={{ minWidth: "240px" }}
+              />
+              {loading && (
+                <div
+                  className="spinner-border spinner-border-sm text-primary position-absolute"
+                  style={{ right: "10px", top: "8px" }}
+                ></div>
+              )}
             </div>
-
-            {/* Modal Confirmation */}
-            {showModal && (
-                <div className="modal show d-block" tabIndex="-1" role="dialog">
-                <div className="modal-dialog modal-dialog-centered" role="document">
-                    <div className="modal-content">
-                    <div className="modal-header">
-                        <h5 className="modal-title">Confirmation</h5>
-                        <button
-                        type="button"
-                        className="close"
-                        onClick={cancelDelete}
-                        aria-label="Close"
-                        >
-                        <span aria-hidden="true">&times;</span>
-                        </button>
-                    </div>
-                    <div className="modal-body">
-                        <p>Êtes-vous sûr de vouloir supprimer ce Service ?</p>
-                    </div>
-                    <div className="modal-footer">
-                        <button onClick={confirmDelete} className="btn btn-danger">
-                        Oui, Supprimer
-                        </button>
-                        <button onClick={cancelDelete} className="btn btn-secondary">
-                        Annuler
-                        </button>
-                    </div>
-                    </div>
-                </div>
-                </div>
+            <button onClick={() => setShowServiceModal(true)} className="btn btn-primary">
+              <i className="ik ik-user-plus me-1"></i> Ajouter
+            </button>
+            {services.length > 0 && (
+              <button onClick={handleDownloadPdf} className="btn btn-outline-secondary">
+                <i className="ik ik-printer me-1"></i> Exporter PDF
+              </button>
             )}
+          </div>
+        </div>
 
+        {/* Table */}
+        <div className="card-body p-0">
+          <div className="table-responsive">
+            <table className="table table-striped align-middle mb-0">
+              <thead className="table-light">
+                <tr>
+                  <th>#</th>
+                  <th>Nom</th>
+                  <th>Coût unitaire	</th>
+                  <th>Nombre d'utilisations</th>
+                  <th>Quantité totale</th>
+                  <th>Revenu total</th>
+                  <th>Créateur</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan="10" className="text-center py-4">
+                      <div className="spinner-border text-primary"></div>
+                    </td>
+                  </tr>
+                ) : paginatedServices.length === 0 ? (
+                  <tr>
+                    <td colSpan="10" className="text-center text-muted py-4">
+                      Aucun service trouvé.
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedServices.map((t) => (
+                    <tr key={t.id}>
+                      <td>{t.id}</td>
+                      <td>{t.name || "—"}</td>
+                      <td>{t.unit_cost || 0}</td>
+                      <td>{t.usage_count || 0}</td>
+                      <td>{t.total_quantity || 0}</td>
+                      <td>{t.total_revenue || 0}</td>
+                      <td>{t.creator?.name || "—"}</td>
+                      <td>
+                        <div className="btn-group">
+                          <button
+                            className="btn btn-sm btn-outline-primary"
+                            title="Modifier"
+                            onClick={() => handleEditClick(t)}
+                          >
+                            <i className="ik ik-edit"></i>
+                          </button>
+                          <button
+                            className="btn btn-sm btn-outline-danger"
+                            title="Supprimer"
+                            onClick={() => handleTrashClick(t.id)}
+                          >
+                            <i className="ik ik-trash-2"></i>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              {/* 🔹 Afficher le total uniquement si des factures existent */}
+                {paginatedServices.length > 0 && (
+                <tfoot className="table-light fw-bold">
+                    <tr>
+                        <td colSpan="3" className="text-end">
+                            Total :
+                        </td>
+                        <td className="text-dark ">{stats.totalUsage.toFixed(2)} DH</td>
+                        <td className="text-success ">{stats.totalQuantity.toFixed(2)} DH</td>
+                        <td className="text-danger ">{stats.totalRevenue.toFixed(2)} DH</td>
+                        <td colSpan="2"></td>
+                    </tr>
+                </tfoot>
+                )}
+            </table>
+          </div>
+
+          {/* Pagination */}
+          {services.length > perPage && (
+            <div className="d-flex justify-content-between align-items-center p-3 border-top">
+              <div>
+                <label>Afficher</label>
+                <select
+                  className="form-select form-select-sm w-auto d-inline ms-2"
+                  value={perPage}
+                  onChange={(e) => {
+                    setPerPage(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                >
+                  {[5, 10, 25, 50].map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <ul className="pagination mb-0">
+                {[...Array(totalPages)].map((_, i) => (
+                  <li key={i} className={`page-item ${currentPage === i + 1 ? "active" : ""}`}>
+                    <button className="page-link" onClick={() => setCurrentPage(i + 1)}>
+                      {i + 1}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </div>
+       {/* Modal d'ajout / modification */}
+        <ServicesAddModal
+            show={showServiceModal}
+            onClose={closeModal}
+            service={editingService}
+            isEditing={isEditing}
+            onAdded={(message) => {
+            fetchServices();
+            Swal.fire("✅ Succès", message, "success");
+            closeModal();
+            }}
+        />
     </>
+  );
 }

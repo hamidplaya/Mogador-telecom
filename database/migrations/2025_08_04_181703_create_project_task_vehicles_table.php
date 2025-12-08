@@ -15,25 +15,28 @@ return new class extends Migration
 
             $table->id();
             // المهمة (يمكن حذف المهمة وحذف كل السيارات المرتبطة)
-            $table->foreignId('project_task_id')
-                ->constrained('project_tasks')
-                ->cascadeOnDelete()
-                ->cascadeOnUpdate()
-                ->name('fk_ptv_project_task');
+            $table->unsignedBigInteger('project_task_id');
+            $table->foreign('project_task_id', 'fk_ptv_project_task')
+                ->references('id')
+                ->on('project_tasks')
+                ->restrictOnDelete()
+                ->cascadeOnUpdate();
 
             // السيارة (ممنوع حذف السيارة إذا مربوطة بالمهمة)
-            $table->foreignId('vehicle_id')
-                ->constrained('vehicles')
+            $table->unsignedBigInteger('vehicle_id');
+            $table->foreign('vehicle_id', 'fk_ptv_vehicle')
+                ->references('id')
+                ->on('vehicles')
                 ->restrictOnDelete()
-                ->cascadeOnUpdate()
-                ->name('fk_ptv_vehicle');
+                ->cascadeOnUpdate();
 
             // التقني (ممنوع حذف التقني إذا مربوط بالمهمة)
-            $table->foreignId('technician_id')
-                ->constrained('technicians')
+            $table->unsignedBigInteger('technician_id');
+            $table->foreign('technician_id', 'fk_ptv_technician')
+                ->references('id')
+                ->on('technicians')
                 ->restrictOnDelete()
-                ->cascadeOnUpdate()
-                ->name('fk_ptv_technician');
+                ->cascadeOnUpdate();
 
             // المستخدم الذي أنشأ الربط (ممنوع حذفه)
             $table->unsignedBigInteger('created_by');

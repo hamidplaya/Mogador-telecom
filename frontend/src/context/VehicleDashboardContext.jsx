@@ -2,9 +2,13 @@
 import { createContext, useContext, useState, useEffect } from "react";
 import { axiosClient } from "../api/axios";
 import { useLocation, useParams } from "react-router-dom";
-import { Route_Api_VehicleStats, Route_Api_VehicleTasks } from "../router";
+import { Route_Api_projectTaskVehicle, Route_Api_VehicleStats, Route_Api_VehicleTasks } from "../router";
+import Cookies from "js-cookie";
+
 
 const VehicleDashboardContext = createContext();
+
+const csrfToken = Cookies.get("XSRF-TOKEN");
 
 export const VehicleDashboardProvider = ({ children }) => {
     const [loading, setLoading] = useState(false);
@@ -48,7 +52,26 @@ export const VehicleDashboardProvider = ({ children }) => {
             setLoading(false);
         }
     };
-
+    /* delete Project Task Vehicle */
+    const deleteProjectTaskVehicle = async (id) => {
+        setLoading(true);
+        try {
+          await axiosClient.get("/sanctum/csrf-cookie");
+          const res = await axiosClient.delete(`${Route_Api_projectTaskVehicle}/${id}`, {
+            headers: {
+              Accept: "application/json",
+              "X-XSRF-TOKEN": csrfToken,
+            },
+          });
+          await getStats();
+          return { message: res.data.message, errors: null };
+        } catch (error) {
+          return { errors: error.response.data.errors };
+        }
+        finally {
+          setLoading(false);
+        }
+      };
     useEffect(() => {
         getTasks();
         getStats();
@@ -62,6 +85,7 @@ export const VehicleDashboardProvider = ({ children }) => {
                 vehStats,
                 error,
                 vehicleId,
+                deleteProjectTaskVehicle,
                 refreshTasks: getTasks,
                 refreshStats: getStats,
             }}

@@ -1,0 +1,135 @@
+/* ============================
+   GENERAL LAYOUT
+============================ */
+.auth-container {
+  height: 100vh;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+  transition: 0.4s ease-in-out;
+}
+
+.login-card {
+  width: 420px;
+  padding: 35px;
+  border-radius: 16px;
+  transition: 0.4s ease-in-out;
+  background: #fff;
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.08);
+}
+
+/* ============================
+   1 — DEFAULT THEME
+============================ */
+.theme-default {
+  background: #f5f7fa;
+}
+
+/* ============================
+   2 — GRADIENT THEME
+============================ */
+.theme-gradient {
+  background: linear-gradient(135deg, #4f46e5, #2563eb);
+}
+
+.theme-gradient .login-card {
+  background: #ffffff;
+  box-shadow: 0 10px 35px rgba(0, 0, 0, 0.15);
+}
+
+/* ============================
+   3 — FULL IMAGE BACKGROUND
+============================ */
+.theme-image {
+  background: url("https://images.unsplash.com/photo-1522202176988-66273c2fd55f")
+    center/cover no-repeat;
+}
+
+.theme-image .login-card {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(2px);
+  box-shadow: 0 10px 35px rgba(0, 0, 0, 0.2);
+}
+
+/* ============================
+   4 — GLASSMORPHISM
+============================ */
+.theme-glass {
+  background: url("https://images.unsplash.com/photo-1503264116251-35a269479413")
+    center/cover no-repeat;
+}
+
+.theme-glass .login-card {
+  background: rgba(255, 255, 255, 0.20);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255,255,255,0.4);
+  color: #fff;
+  box-shadow: 0 20px 40px rgba(0,0,0,0.3);
+}
+
+.theme-glass input,
+.theme-glass label {
+  color: #fff;
+}
+
+.theme-glass input {
+  background: rgba(255,255,255,0.25);
+  border: 1px solid rgba(255,255,255,0.4);
+  color: white;
+}
+
+/* ============================
+   Theme Switcher Buttons
+============================ */
+.theme-switcher {
+  position: fixed;
+  top: 15px;
+  right: 15px;
+  display: flex;
+  gap: 8px;
+  z-index: 999;
+}
+
+.theme-switcher button {
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  background: #fff;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.15);
+  transition: 0.3s;
+}
+
+.theme-switcher button:hover {
+  transform: scale(1.08);
+}
+.auth-loading-screen {
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #f7f7f7;
+}
+
+.spinner {
+    width: 60px;
+    height: 60px;
+    border: 6px solid #ddd;
+    border-top-color: #007bff;
+    border-radius: 50%;
+    animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+
+.auth-loading-screen p {
+    margin-top: 15px;
+    color: #444;
+    font-size: 16px;
+}

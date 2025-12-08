@@ -21,6 +21,9 @@ class User extends Authenticatable
         'name',
         'email',
         'password',
+        'role',
+        'is_active',
+        'profile_photo',
     ];
 
     /**
@@ -43,6 +46,28 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'is_active' => 'boolean',
         ];
+    }
+    // helpers بسيطة
+    public function isAdmin(): bool
+    {
+        return $this->role === 'admin';
+    }
+
+    public function isActive(): bool
+    {
+        return $this->is_active === true;
+    }
+     // ✅ accessor يرجع url كامل للصورة
+    protected $appends = ['profile_photo_url'];
+
+    public function getProfilePhotoUrlAttribute()
+    {
+        if (! $this->profile_photo) {
+            return null; // أو ترجع صورة افتراضية من assets
+        }
+
+        return asset('storage/' . $this->profile_photo);
     }
 }

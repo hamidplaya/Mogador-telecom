@@ -14,7 +14,7 @@ return new class extends Migration
         Schema::create('services', function (Blueprint $table) {
             $table->id();
             $table->string('name')->index();
-            $table->decimal('unit_cost', 10, 2);
+            $table->decimal('unit_cost', 10, 2)->default(0);
             $table->foreignId('created_by')->constrained('users')->onDelete('cascade');
             $table->softDeletes();
             $table->timestamps();
